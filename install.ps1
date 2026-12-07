@@ -9,7 +9,7 @@ function Refresh-Path {
   $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User') + ";$HOME\.cargo\bin"
 }
 function Have($cmd) { [bool](Get-Command $cmd -ErrorAction SilentlyContinue) }
-function Winget($id, $extra = @()) {
+function Install-Pkg($id, $extra = @()) {
   Write-Host "Installing $id ..."
   winget install --id $id -e --silent --accept-package-agreements --accept-source-agreements @extra
 }
@@ -17,14 +17,14 @@ function Winget($id, $extra = @()) {
 if (-not (Have winget)) { throw 'winget is missing. Update "App Installer" from the Microsoft Store, then run this again.' }
 Refresh-Path
 
-if (-not (Have git))   { Winget 'Git.Git' }
-if (-not (Have node))  { Winget 'OpenJS.NodeJS.LTS' }
-if (-not (Have rustup)){ Winget 'Rustlang.Rustup' }
+if (-not (Have git))   { Install-Pkg 'Git.Git' }
+if (-not (Have node))  { Install-Pkg 'OpenJS.NodeJS.LTS' }
+if (-not (Have rustup)){ Install-Pkg 'Rustlang.Rustup' }
 # C++ build tools (Rust needs the Windows linker) and the web view Tauri draws in
 if (-not (Test-Path "${env:ProgramFiles(x86)}\Microsoft Visual Studio\2022\BuildTools") -and -not (Test-Path "$env:ProgramFiles\Microsoft Visual Studio\2022")) {
-  Winget 'Microsoft.VisualStudio.2022.BuildTools' @('--override','--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended')
+  Install-Pkg 'Microsoft.VisualStudio.2022.BuildTools' @('--override','--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended')
 }
-Winget 'Microsoft.EdgeWebView2Runtime'
+Install-Pkg 'Microsoft.EdgeWebView2Runtime'
 Refresh-Path
 
 rustup default stable | Out-Null

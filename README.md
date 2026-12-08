@@ -10,7 +10,7 @@ A free, open-source Minecraft launcher built in Rust. Not an official Minecraft 
 
 ## Install or update
 
-Windows (PowerShell):
+Windows: double-click `update.bat` (it asks for admin, installs what is missing, builds, and adds Start menu and Desktop shortcuts). Or in PowerShell:
 
 ```
 irm https://raw.githubusercontent.com/schelleyturner-blip/berger-launcher/main/install.ps1 | iex
@@ -22,7 +22,7 @@ Linux (Arch, Debian, Ubuntu):
 curl -fsSL https://raw.githubusercontent.com/schelleyturner-blip/berger-launcher/main/install.sh | bash
 ```
 
-Run the same command again to update.
+Run it again, or use the "Update Berger Launcher" Start menu shortcut, to update.
 
 ## Develop
 

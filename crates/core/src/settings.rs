@@ -1,0 +1,198 @@
+//! App settings, per-pack overrides, and the performance presets.
+use crate::Result;
+use serde::{Deserialize, Serialize};
+use std::{fs, path::PathBuf, sync::Mutex};
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    // Appearance
+    pub accent: String,
+    // Performance
+    pub memory_mb: u32,
+    /// "default", "optimized" or "custom"
+    pub jvm_preset: String,
+    pub jvm_args: String,
+    /// None means Berger picks the right Java for each Minecraft version.
+    pub java_path: Option<String>,
+    pub max_downloads: u32,
+    // Game window
+    pub width: u32,
+    pub height: u32,
+    pub fullscreen: bool,
+    /// "keep", "minimize" or "close": what the launcher does once the game starts
+    pub after_launch: String,
+    pub show_console: bool,
+    // Launch hooks (run when launching exists)
+    pub pre_launch: String,
+    pub wrapper: String,
+    pub post_exit: String,
+    /// One KEY=VALUE per line
+    pub env: String,
+    // Launcher
+    pub check_updates: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            accent: "#5eead4".into(),
+            memory_mb: 4096,
+            jvm_preset: "default".into(),
+            jvm_args: String::new(),
+            java_path: None,
+            max_downloads: 8,
+            width: 1280,
+            height: 720,
+            fullscreen: false,
+            after_launch: "keep".into(),
+            show_console: false,
+            pre_launch: String::new(),
+            wrapper: String::new(),
+            post_exit: String::new(),
+            env: String::new(),
+            check_updates: true,
+        }
+    }
+}
+
+/// Settings a single pack can change. Anything left empty uses the global value.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Overrides {
+    pub memory_mb: Option<u32>,
+    pub jvm_preset: Option<String>,
+    pub jvm_args: Option<String>,
+    pub java_path: Option<String>,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub fullscreen: Option<bool>,
+}
+
+impl Settings {
+    /// The settings that actually apply to a pack.
+    pub fn resolve(&self, o: &Overrides) -> Settings {
+        let mut s = self.clone();
+        if let Some(v) = o.memory_mb { s.memory_mb = v }
+        if let Some(v) = &o.jvm_preset { s.jvm_preset = v.clone() }
+        if let Some(v) = &o.jvm_args { s.jvm_args = v.clone() }
+        if let Some(v) = &o.java_path { s.java_path = Some(v.clone()) }
+        if let Some(v) = o.width { s.width = v }
+        if let Some(v) = o.height { s.height = v }
+        if let Some(v) = o.fullscreen { s.fullscreen = v }
+        s
+    }
+}
+
+/// G1 settings tuned for clients, from the AllTheMods client guide: short pauses, big regions.
+const OPTIMIZED: &str = "-XX:+UnlockExperimentalVMOptions -XX:+UseG1GC -XX:G1NewSizePercent=20 -XX:G1ReservePercent=20 -XX:MaxGCPauseMillis=50 -XX:G1HeapRegionSize=32M";
+
+pub fn jvm_flags(preset: &str, custom: &str) -> Vec<String> {
+    let text = match preset {
+        "optimized" => OPTIMIZED,
+        "custom" => custom,
+        _ => "",
+    };
+    text.split_whitespace().map(str::to_owned).collect()
+}
+
+/// A starting point for the memory slider, based on how many mods the pack has.
+/// Never more than half the computer's RAM, never less than 2 GB.
+pub fn recommended_memory_mb(mod_count: usize, total_mb: u64) -> u32 {
+    let want: u32 = match mod_count {
+        0 => 3072,
+        1..=49 => 4096,
+        50..=149 => 6144,
+        _ => 8192,
+    };
+    want.min((total_mb / 2) as u32).max(2048)
+}
+
+pub fn total_memory_mb() -> u64 {
+    let mut sys = sysinfo::System::new();
+    sys.refresh_memory();
+    sys.total_memory() / (1024 * 1024)
+}
+
+/// Saved as `settings.json`. Missing or broken files just fall back to defaults.
+pub struct Store {
+    path: PathBuf,
+    cur: Mutex<Settings>,
+}
+
+impl Store {
+    pub fn open(path: PathBuf) -> Self {
+        let cur = fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        Self { path, cur: Mutex::new(cur) }
+    }
+    pub fn get(&self) -> Settings {
+        self.cur.lock().unwrap().clone()
+    }
+    pub fn set(&self, s: Settings) -> Result<()> {
+        if let Some(dir) = self.path.parent() {
+            fs::create_dir_all(dir)?;
+        }
+        fs::write(&self.path, serde_json::to_vec_pretty(&s)?)?;
+        *self.cur.lock().unwrap() = s;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn overrides_only_change_what_they_set() {
+        let g = Settings::default();
+        let o = Overrides { memory_mb: Some(8192), fullscreen: Some(true), ..Default::default() };
+        let r = g.resolve(&o);
+        assert_eq!(r.memory_mb, 8192);
+        assert!(r.fullscreen);
+        assert_eq!(r.width, g.width);
+        assert_eq!(g.resolve(&Overrides::default()), g);
+    }
+
+    #[test]
+    fn presets_make_flags() {
+        assert!(jvm_flags("default", "ignored").is_empty());
+        assert!(jvm_flags("optimized", "").contains(&"-XX:+UseG1GC".to_string()));
+        assert_eq!(jvm_flags("custom", "-Xa  -Xb"), ["-Xa", "-Xb"]);
+    }
+
+    #[test]
+    fn memory_recommendation_is_capped() {
+        assert_eq!(recommended_memory_mb(0, 16384), 3072);
+        assert_eq!(recommended_memory_mb(60, 16384), 6144);
+        assert_eq!(recommended_memory_mb(300, 16384), 8192);
+        assert_eq!(recommended_memory_mb(300, 8192), 4096); // half of 8 GB
+        assert_eq!(recommended_memory_mb(300, 2048), 2048); // never under 2 GB
+    }
+
+    #[test]
+    fn store_round_trips_and_survives_garbage() {
+        let dir = std::env::temp_dir().join(format!("berger-set-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let path = dir.join("settings.json");
+        let s = Store::open(path.clone());
+        assert_eq!(s.get(), Settings::default());
+        let mut changed = Settings::default();
+        changed.accent = "#f87171".into();
+        s.set(changed.clone()).unwrap();
+        assert_eq!(Store::open(path.clone()).get(), changed);
+        fs::write(&path, "not json").unwrap();
+        assert_eq!(Store::open(path).get(), Settings::default());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn old_files_missing_new_fields_still_load() {
+        let s: Settings = serde_json::from_str(r##"{"accent":"#fff"}"##).unwrap();
+        assert_eq!(s.memory_mb, 4096);
+    }
+
+    #[test]
+    fn this_machine_has_some_ram() {
+        assert!(total_memory_mb() > 0);
+    }
+}

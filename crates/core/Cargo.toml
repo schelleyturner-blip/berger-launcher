@@ -1,17 +1,21 @@
 [package]
 name = "berger-core"
-description = "Berger Launcher core: Mojang versions, Modrinth, instances, upgrade checks"
+description = "Berger Launcher core: game downloads, Modrinth, instances, settings"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [dependencies]
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "sync", "time"] }
+futures = "0.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha1 = "0.10"
 thiserror = "2"
 directories = "6"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+sysinfo = { version = "0.33", default-features = false, features = ["system"] }
 
 [dev-dependencies]
-tokio = { version = "1", features = ["rt", "macros"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util"] }

@@ -70,6 +70,7 @@ mod tests {
             game_versions: vec![],
             loaders: vec![],
             files: vec![],
+            dependencies: vec![],
         }
     }
 

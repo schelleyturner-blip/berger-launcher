@@ -34,6 +34,10 @@ impl Manifest {
         &self.latest.release
     }
 
+    pub fn find(&self, id: &str) -> Option<&Version> {
+        self.versions.iter().find(|v| v.id == id)
+    }
+
     /// Releases only, newest first (the manifest is already in that order).
     pub fn releases(&self) -> Vec<&Version> {
         self.versions.iter().filter(|v| v.kind == "release").collect()

@@ -26,6 +26,15 @@ pub struct Instance {
     pub version_id: Option<String>,
     #[serde(default)]
     pub overrides: Overrides,
+    /// Seconds played, counted while the game runs.
+    #[serde(default)]
+    pub playtime_secs: u64,
+    /// Seconds since 1970 of the last launch (0 if never).
+    #[serde(default)]
+    pub last_played: u64,
+    /// Name of a shared mods folder this pack uses instead of its own.
+    #[serde(default)]
+    pub shared_mods: Option<String>,
 }
 
 /// Instances live as folders: `<root>/<id>/instance.json` plus the game folders.
@@ -40,6 +49,26 @@ pub const FOLDERS: [&str; 6] = ["mods", "resourcepacks", "shaderpacks", "saves",
 fn slug(name: &str) -> String {
     let s: String = name.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
     s.split('-').filter(|p| !p.is_empty()).collect::<Vec<_>>().join("-")
+}
+
+/// Point a pack's mods folder at a shared folder. On Windows this is a junction, which needs no admin rights.
+pub fn link_mods(pack: &std::path::Path, shared: &std::path::Path) -> Result<()> {
+    fs::create_dir_all(shared)?;
+    let mods = pack.join("mods");
+    fs::remove_dir(&mods).map_err(|_| Error::Other("This pack's mods folder is not empty, so it cannot be shared.".into()))?;
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(shared, &mods)?;
+    #[cfg(windows)]
+    {
+        let mut c = std::process::Command::new("cmd");
+        c.args(["/C", "mklink", "/J"]).arg(&mods).arg(shared);
+        crate::hide_window(&mut c);
+        if !c.output()?.status.success() {
+            let _ = fs::create_dir_all(&mods);
+            return Err(Error::Other("Windows would not create the shared folder link.".into()));
+        }
+    }
+    Ok(())
 }
 
 /// Pack ids come from the UI, so refuse anything that could point outside the profiles folder.
@@ -85,6 +114,9 @@ impl Store {
             loader_version: None,
             version_id: None,
             overrides: Overrides::default(),
+            playtime_secs: 0,
+            last_played: 0,
+            shared_mods: None,
         };
         self.save(&inst)?;
         Ok(inst)
@@ -122,8 +154,29 @@ impl Store {
         self.save(&inst)
     }
 
+    /// Tags are short lowercase words. Blank and repeated ones are dropped.
+    pub fn set_tags(&self, id: &str, tags: Vec<String>) -> Result<()> {
+        let mut clean: Vec<String> = vec![];
+        for t in tags.iter().map(|t| t.trim().to_lowercase()).filter(|t| !t.is_empty()) {
+            let t: String = t.chars().take(24).collect();
+            if !clean.contains(&t) {
+                clean.push(t);
+            }
+        }
+        clean.truncate(12);
+        let mut inst = self.get(id)?;
+        inst.tags = clean;
+        self.save(&inst)
+    }
+
     pub fn delete(&self, id: &str) -> Result<()> {
-        fs::remove_dir_all(self.dir(id)?)?;
+        let dir = self.dir(id)?;
+        // If the mods folder is a link to a shared folder, remove only the link, never the shared files.
+        let mods = dir.join("mods");
+        if fs::symlink_metadata(&mods).is_ok_and(|m| m.file_type().is_symlink()) || self.get(id).is_ok_and(|i| i.shared_mods.is_some()) {
+            let _ = fs::remove_file(&mods).or_else(|_| fs::remove_dir(&mods));
+        }
+        fs::remove_dir_all(dir)?;
         Ok(())
     }
 

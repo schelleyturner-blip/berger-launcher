@@ -108,33 +108,44 @@ pub fn maven_path(name: &str) -> String {
 }
 
 impl Library {
-    pub fn files(&self, os: Os) -> Vec<LibFile> {
+    /// Jars that go on the classpath.
+    pub fn jar_files(&self, os: Os) -> Vec<LibFile> {
         if !allowed(&self.rules, os) {
             return vec![];
         }
-        let mut out = vec![];
         let dl = self.downloads.clone().unwrap_or_default();
         if let Some(a) = dl.artifact {
-            out.push(LibFile { path: a.path.unwrap_or_else(|| maven_path(&self.name)), url: a.url, sha1: a.sha1, size: a.size });
-        } else if dl.classifiers.is_none() {
-            if let Some(base) = &self.url {
+            return vec![LibFile { path: a.path.unwrap_or_else(|| maven_path(&self.name)), url: a.url, sha1: a.sha1, size: a.size }];
+        }
+        match (&self.url, dl.classifiers.is_none()) {
+            (Some(base), true) => {
                 let path = maven_path(&self.name);
-                out.push(LibFile { url: format!("{}/{path}", base.trim_end_matches('/')), path, sha1: self.sha1.clone(), size: self.size });
+                vec![LibFile { url: format!("{}/{path}", base.trim_end_matches('/')), path, sha1: self.sha1.clone(), size: self.size }]
             }
+            _ => vec![],
         }
-        if let (Some(natives), Some(classifiers)) = (&self.natives, &dl.classifiers) {
-            if let Some(key) = natives.get(os.name) {
-                let key = key.replace("${arch}", if os.arch == "x86" { "32" } else { "64" });
-                if let Some(a) = classifiers.get(&key) {
-                    let path = a.path.clone().unwrap_or_else(|| {
-                        let m = maven_path(&self.name);
-                        m.trim_end_matches(".jar").to_owned() + "-" + &key + ".jar"
-                    });
-                    out.push(LibFile { path, url: a.url.clone(), sha1: a.sha1.clone(), size: a.size });
-                }
-            }
+    }
+
+    /// Old-style native jars (before 1.19). They are unpacked, not put on the classpath.
+    pub fn native_files(&self, os: Os) -> Vec<LibFile> {
+        if !allowed(&self.rules, os) {
+            return vec![];
         }
-        out
+        let (Some(natives), Some(classifiers)) = (&self.natives, self.downloads.as_ref().and_then(|d| d.classifiers.as_ref())) else {
+            return vec![];
+        };
+        let Some(key) = natives.get(os.name) else { return vec![] };
+        let key = key.replace("${arch}", if os.arch == "x86" { "32" } else { "64" });
+        let Some(a) = classifiers.get(&key) else { return vec![] };
+        let path = a.path.clone().unwrap_or_else(|| maven_path(&self.name).trim_end_matches(".jar").to_owned() + "-" + &key + ".jar");
+        vec![LibFile { path, url: a.url.clone(), sha1: a.sha1.clone(), size: a.size }]
+    }
+
+    /// Everything this library needs downloaded.
+    pub fn files(&self, os: Os) -> Vec<LibFile> {
+        let mut v = self.jar_files(os);
+        v.extend(self.native_files(os));
+        v
     }
 
     /// "group:artifact" plus classifier, used to drop duplicates when merging.

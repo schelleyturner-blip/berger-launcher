@@ -1,16 +1,25 @@
 //! Berger Launcher core. No UI code lives here, so it is easy to test.
 
+pub mod auth;
+pub mod backup;
 pub mod content;
 pub mod download;
 pub mod game;
+pub mod hardware;
+pub mod health;
 pub mod install;
 pub mod instance;
 pub mod java;
+pub mod launch;
 pub mod layout;
+pub mod logs;
 pub mod loader;
 pub mod minecraft;
 pub mod modrinth;
 pub mod mojang;
+pub mod mrpack;
+pub mod play;
+pub mod screens;
 pub mod settings;
 pub mod upgrade;
 
@@ -53,6 +62,9 @@ pub struct Core {
     pub modrinth: modrinth::Modrinth,
     pub mojang: mojang::Mojang,
     pub settings: settings::Store,
+    pub accounts: auth::Store,
+    /// Packs whose game is running right now, each with a way to stop it.
+    pub(crate) running: std::sync::Mutex<std::collections::HashMap<String, tokio::sync::oneshot::Sender<()>>>,
 }
 
 impl Core {
@@ -73,6 +85,8 @@ impl Core {
             modrinth: modrinth::Modrinth::new(http.clone()),
             mojang: mojang::Mojang::new(http.clone()),
             settings: settings::Store::open(dirs.settings_file()),
+            accounts: auth::Store::open(dirs.root.join("accounts.json")),
+            running: Default::default(),
             http,
             dirs,
         })
@@ -93,7 +107,14 @@ impl Core {
     pub async fn install_project(&self, id: &str, project: &str, kind: content::Kind) -> Result<Vec<install::Record>> {
         let inst = self.instances.get(id)?;
         let dir = self.instances.dir(id)?;
+        self.snapshot(id, "before install");
         install::install_project(&self.modrinth, &self.http, &inst, &dir, project, kind).await
+    }
+
+    /// What Berger knows about each installed project: name, version and file.
+    pub fn records(&self, id: &str) -> Result<Vec<install::Record>> {
+        let dir = self.instances.dir(id)?;
+        Ok(install::load(&dir).into_iter().filter(|r| install::on_disk(&dir, r).is_some()).collect())
     }
 
     pub fn installed_projects(&self, id: &str) -> Result<Vec<String>> {
@@ -101,6 +122,7 @@ impl Core {
     }
 
     pub fn add_files(&self, id: &str, paths: &[PathBuf]) -> Result<Vec<content::Added>> {
+        self.snapshot(id, "before adding files");
         Ok(content::add_many(&self.instances.dir(id)?, paths))
     }
 
@@ -113,6 +135,9 @@ impl Core {
     }
 
     pub fn remove_content(&self, id: &str, kind: content::Kind, name: &str) -> Result<()> {
+        if kind == content::Kind::Mod {
+            self.snapshot(id, "before removing a mod");
+        }
         content::remove(&self.instances.dir(id)?, kind, name)
     }
 
@@ -126,6 +151,186 @@ impl Core {
         }
     }
 
+    /// Make a pack. With `shared`, its mods folder is a link to a folder other packs can use too.
+    pub fn create_instance(&self, name: &str, loader: &str, mc: &str, shared: Option<&str>) -> Result<instance::Instance> {
+        let mut inst = self.instances.create(name, loader, mc)?;
+        if let Some(s) = shared.map(str::trim).filter(|s| !s.is_empty()) {
+            let slug: String = s.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+            let slug = slug.split('-').filter(|p| !p.is_empty()).collect::<Vec<_>>().join("-");
+            let linked = if slug.is_empty() { Err(Error::Other("Name the shared folder using letters or numbers".into())) } else { instance::link_mods(&self.instances.dir(&inst.id)?, &self.dirs.root.join("shared").join(&slug)) };
+            if let Err(e) = linked {
+                let _ = self.instances.delete(&inst.id);
+                return Err(e);
+            }
+            inst.shared_mods = Some(slug);
+            self.instances.save(&inst)?;
+        }
+        Ok(inst)
+    }
+
+    /// Names of the shared mods folders that already exist.
+    pub fn shared_folders(&self) -> Vec<String> {
+        let mut v: Vec<String> = std::fs::read_dir(self.dirs.root.join("shared")).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        v.sort();
+        v
+    }
+
+    /// Quietly back a pack up before changing it. A failed backup never blocks the change.
+    fn snapshot(&self, id: &str, reason: &str) {
+        if let Ok(dir) = self.instances.dir(id) {
+            let _ = backup::create(&dir, reason, self.settings.get().max_backups, false);
+        }
+    }
+
+    pub fn backups(&self, id: &str) -> Result<Vec<backup::Backup>> {
+        Ok(backup::list(&self.instances.dir(id)?))
+    }
+
+    pub fn create_backup(&self, id: &str) -> Result<Option<backup::Backup>> {
+        backup::create(&self.instances.dir(id)?, "manual", self.settings.get().max_backups, true)
+    }
+
+    pub fn restore_backup(&self, id: &str, name: &str) -> Result<()> {
+        backup::restore(&self.instances.dir(id)?, name, self.settings.get().max_backups)
+    }
+
+    pub fn delete_backup(&self, id: &str, name: &str) -> Result<()> {
+        backup::delete(&self.instances.dir(id)?, name)
+    }
+
+    pub fn logs(&self, id: &str) -> Result<Vec<logs::LogFile>> {
+        Ok(logs::list(&self.instances.dir(id)?))
+    }
+
+    pub fn read_log(&self, id: &str, name: &str) -> Result<(String, Vec<logs::Finding>)> {
+        let text = logs::read(&self.instances.dir(id)?, name)?;
+        let findings = logs::explain(&text);
+        Ok((text, findings))
+    }
+
+    // ---- Modrinth depth ----
+
+    /// Drop-ins: ask Modrinth who each new jar is, so it can be updated later.
+    pub async fn track_files(&self, id: &str, files: &[String]) -> Result<Vec<install::Record>> {
+        install::track_jars(&self.modrinth, &self.instances.dir(id)?, files).await
+    }
+
+    pub async fn check_updates(&self, id: &str) -> Result<Vec<install::Update>> {
+        install::check_updates(&self.modrinth, &self.instances.get(id)?, &self.instances.dir(id)?).await
+    }
+
+    /// Install one exact version (an update, or an older version the person picked).
+    pub async fn install_version(&self, id: &str, version_id: &str) -> Result<install::Record> {
+        let (inst, dir) = (self.instances.get(id)?, self.instances.dir(id)?);
+        self.snapshot(id, "before update");
+        install::install_version(&self.modrinth, &self.http, &inst, &dir, version_id).await
+    }
+
+    /// Versions of a project that fit this pack, newest first.
+    pub async fn project_versions(&self, id: &str, project: &str) -> Result<Vec<modrinth::Version>> {
+        let inst = self.instances.get(id)?;
+        let loader = (inst.loader != "vanilla").then_some(inst.loader.as_str());
+        self.modrinth.versions(project, loader, &inst.mc_version).await
+    }
+
+    pub async fn version_info(&self, version_id: &str) -> Result<modrinth::Version> {
+        self.modrinth.version(version_id).await
+    }
+
+    pub async fn health(&self, id: &str) -> Result<health::Health> {
+        health::check(&self.modrinth, &self.instances.get(id)?, &self.instances.dir(id)?).await
+    }
+
+    /// The usual performance mods for this pack's loader. Returns (installed names, ones that had no fitting version).
+    pub async fn install_speed_pack(&self, id: &str) -> Result<(Vec<String>, Vec<String>)> {
+        let inst = self.instances.get(id)?;
+        let slugs: &[&str] = match inst.loader.as_str() {
+            "fabric" | "quilt" => &["sodium", "lithium", "ferrite-core", "modernfix", "immediatelyfast", "entityculling"],
+            "neoforge" => &["embeddium", "ferrite-core", "modernfix", "entityculling", "immediatelyfast"],
+            "forge" => &["embeddium", "ferrite-core", "modernfix", "entityculling"],
+            _ => return Err(Error::Other("Vanilla packs cannot use mods. Make a Fabric or Quilt pack.".into())),
+        };
+        let (mut done, mut skipped) = (vec![], vec![]);
+        for s in slugs {
+            match self.install_project(id, s, content::Kind::Mod).await {
+                Ok(added) => done.extend(added.into_iter().map(|r| r.title)),
+                Err(_) => skipped.push((*s).to_owned()),
+            }
+        }
+        Ok((done, skipped))
+    }
+
+    pub fn check_mrpack(&self, path: &Path) -> Result<mrpack::PackReport> {
+        mrpack::check(path)
+    }
+
+    /// Step 1 of importing a modpack: make the pack. The files come in `finish_mrpack`.
+    pub fn begin_mrpack(&self, path: &Path) -> Result<instance::Instance> {
+        let rep = mrpack::check(path)?;
+        if !rep.problems.is_empty() {
+            return Err(Error::Other(rep.problems.join(" ")));
+        }
+        let name = if rep.name.trim().is_empty() { "Imported pack" } else { rep.name.trim() };
+        let mut inst = self.instances.create(name, &rep.loader, &rep.mc_version)?;
+        inst.loader_version = rep.loader_version;
+        self.instances.save(&inst)?;
+        Ok(inst)
+    }
+
+    /// Step 2: pack files and overrides, then the game itself.
+    pub async fn finish_mrpack(&self, id: &str, path: &Path, report: &download::Report) -> Result<()> {
+        let dir = self.instances.dir(id)?;
+        mrpack::import(&self.http, &dir, path, self.settings.get().max_downloads as usize, report).await?;
+        self.install_game(id, report).await?;
+        // Let Modrinth recognize the mods so they can be updated. Not needed to play, so a failure is fine.
+        let jars: Vec<String> = std::fs::read_dir(dir.join("mods")).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| n.ends_with(".jar")).collect();
+        let _ = install::track_jars(&self.modrinth, &dir, &jars).await;
+        Ok(())
+    }
+
+    pub async fn export_mrpack(&self, id: &str, dest: &Path) -> Result<()> {
+        mrpack::export(&self.modrinth, &self.instances.get(id)?, &self.instances.dir(id)?, dest, "1.0.0").await
+    }
+
+    // ---- Accounts: skins and capes ----
+
+    pub async fn skin_profile(&self, account: Option<&str>) -> Result<auth::Profile> {
+        auth::profile(&self.http, &self.fresh_account(account).await?.mc_token).await
+    }
+
+    pub async fn upload_skin(&self, account: Option<&str>, path: &Path, variant: &str) -> Result<()> {
+        let variant = if variant == "slim" { "slim" } else { "classic" };
+        let bytes = std::fs::read(path).map_err(|_| Error::Other("Could not read that file.".into()))?;
+        auth::upload_skin(&self.http, &self.fresh_account(account).await?.mc_token, bytes, variant).await
+    }
+
+    pub async fn set_cape(&self, account: Option<&str>, cape: Option<&str>) -> Result<()> {
+        auth::set_cape(&self.http, &self.fresh_account(account).await?.mc_token, cape).await
+    }
+
+    // ---- Screenshots ----
+
+    pub fn screenshots(&self, id: Option<&str>) -> Result<Vec<screens::Shot>> {
+        let ids: Vec<String> = match id {
+            Some(i) => vec![i.to_owned()],
+            None => self.instances.list()?.into_iter().map(|i| i.id).collect(),
+        };
+        let mut all: Vec<screens::Shot> = vec![];
+        for i in ids {
+            all.extend(screens::list(&i, &self.instances.dir(&i)?));
+        }
+        all.sort_by_key(|s| std::cmp::Reverse(s.modified));
+        Ok(all)
+    }
+
+    pub fn screenshot_data(&self, id: &str, name: &str) -> Result<String> {
+        screens::read(&self.instances.dir(id)?, name)
+    }
+
+    pub fn delete_screenshot(&self, id: &str, name: &str) -> Result<()> {
+        screens::delete(&self.instances.dir(id)?, name)
+    }
+
     pub fn root(&self) -> &Path {
         &self.dirs.root
     }
@@ -137,6 +342,22 @@ impl Core {
     }
 }
 
+/// A path from inside an archive, if it only goes downward (no "..", no drive or root). Zip files are untrusted.
+pub(crate) fn clean_rel(p: &Path) -> Option<PathBuf> {
+    p.components().all(|c| matches!(c, std::path::Component::Normal(_))).then(|| p.to_path_buf())
+}
+
+/// Keep Windows from flashing a console window when we start a helper program.
+pub(crate) fn hide_window(cmd: &mut std::process::Command) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000);
+    }
+    #[cfg(not(windows))]
+    let _ = cmd;
+}
+
 /// Open a folder in the system file manager.
 pub fn open_path(p: &Path) -> Result<()> {
     let program = if cfg!(windows) { "explorer" } else if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
@@ -144,9 +365,38 @@ pub fn open_path(p: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Hosts Berger will open in the browser. Anything else is refused.
+pub fn url_allowed(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("https://") else { return false };
+    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+    !url.contains(char::is_whitespace)
+        && ["microsoft.com", "live.com", "microsoftonline.com", "xbox.com", "modrinth.com", "github.com"]
+            .iter()
+            .any(|h| host == *h || host.ends_with(&format!(".{h}")))
+}
+
+/// Open a web page in the default browser.
+pub fn open_url(url: &str) -> Result<()> {
+    if !url_allowed(url) {
+        return Err(Error::Other("That link is not one Berger opens.".into()));
+    }
+    open_path(Path::new(url))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_known_https_hosts_open() {
+        assert!(url_allowed("https://www.microsoft.com/link"));
+        assert!(url_allowed("https://microsoft.com/link?otc=1"));
+        assert!(!url_allowed("http://microsoft.com/link"));
+        assert!(!url_allowed("https://evilmicrosoft.com/"));
+        assert!(!url_allowed("https://microsoft.com.evil.io/"));
+        assert!(!url_allowed("https://microsoft.com@evil.io/"));
+        assert!(!url_allowed("file:///etc/passwd"));
+    }
 
     fn is_send<T: Send>(_: T) {}
 
@@ -159,6 +409,21 @@ mod tests {
         is_send(core.install_project("x", "sodium", content::Kind::Mod));
         is_send(core.modrinth.search("q", "mod", None, None));
         is_send(core.mojang.manifest());
+        let ev: play::Events = std::sync::Arc::new(|_| {});
+        let shared = std::sync::Arc::new(Core::at(std::env::temp_dir().join(format!("berger-core2-{}", std::process::id()))).unwrap());
+        is_send(shared.launch("x", None, ev));
+        is_send(core.sign_in_start());
+        is_send(core.sign_in_poll("x"));
+        is_send(core.check_updates("x"));
+        is_send(core.install_version("x", "v"));
+        is_send(core.health("x"));
+        is_send(core.install_speed_pack("x"));
+        is_send(core.finish_mrpack("x", Path::new("p"), &report));
+        is_send(core.export_mrpack("x", Path::new("p")));
+        is_send(core.track_files("x", &[]));
+        is_send(core.skin_profile(None));
+        is_send(core.upload_skin(None, Path::new("p"), "classic"));
+        let _ = std::fs::remove_dir_all(shared.root());
         let _ = std::fs::remove_dir_all(core.root());
     }
 
@@ -171,6 +436,43 @@ mod tests {
         assert!(root.join("profiles/old-pack").is_dir());
         assert!(!root.join("instances").exists());
         let _ = std::fs::remove_dir_all(core.root());
+    }
+
+    #[test]
+    fn shared_mods_folder_is_shared_and_survives_delete() {
+        let root = std::env::temp_dir().join(format!("berger-shared-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let core = Core::at(root.clone()).unwrap();
+        let a = core.create_instance("A", "fabric", "1.21.1", Some("My Mods")).unwrap();
+        let b = core.create_instance("B", "fabric", "1.21.1", Some("my mods")).unwrap();
+        assert_eq!(a.shared_mods.as_deref(), Some("my-mods"));
+        std::fs::write(core.instances.dir("a").unwrap().join("mods/sodium.jar"), b"x").unwrap();
+        assert!(core.instances.dir(&b.id).unwrap().join("mods/sodium.jar").exists());
+        core.instances.delete("a").unwrap();
+        assert!(root.join("shared/my-mods/sodium.jar").exists(), "shared files must survive");
+        assert_eq!(core.shared_folders(), ["my-mods"]);
+        // A normal pack is unaffected.
+        let c = core.create_instance("C", "vanilla", "1.21.1", None).unwrap();
+        assert!(c.shared_mods.is_none());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn changing_mods_makes_a_backup_first() {
+        let root = std::env::temp_dir().join(format!("berger-snap-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let core = Core::at(root.clone()).unwrap();
+        let p = core.instances.create("P", "fabric", "1.21.1").unwrap();
+        let dir = core.instances.dir(&p.id).unwrap();
+        std::fs::write(dir.join("mods/a.jar"), b"A").unwrap();
+        core.remove_content(&p.id, content::Kind::Mod, "a.jar").unwrap();
+        let b = core.backups(&p.id).unwrap();
+        assert_eq!(b.len(), 1);
+        core.restore_backup(&p.id, &b[0].name).unwrap();
+        assert!(dir.join("mods/a.jar").exists());
+        core.instances.set_tags(&p.id, vec![" Tech ".into(), "tech".into(), "".into(), "Farm".into()]).unwrap();
+        assert_eq!(core.instances.get(&p.id).unwrap().tags, ["tech", "farm"]);
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]

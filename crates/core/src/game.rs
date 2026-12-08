@@ -31,29 +31,22 @@ pub async fn install(http: &reqwest::Client, dirs: &Dirs, inst: &Instance, paral
     let text = http.get(&entry.url).send().await?.error_for_status()?.text().await?;
     write(&dirs.version_json(mc), &text)?;
     let vanilla = VersionMeta::parse(&text)?;
+    let installer = loader::uses_installer(&inst.loader);
 
-    let (version_id, meta, loader_version) = if inst.loader == "vanilla" {
-        (mc.clone(), vanilla, None)
-    } else {
+    // Fabric and Quilt hand us a version file up front. Forge and NeoForge need the game first (below).
+    let (mut version_id, mut meta, mut loader_version) = (mc.clone(), vanilla.clone(), None);
+    if inst.loader != "vanilla" && !installer {
         report(Progress { stage: "Loader".into(), done: 0, total: 1 });
         let (id, ltext, lver) = loader::profile(http, &inst.loader, mc, inst.loader_version.as_deref()).await?;
         write(&dirs.version_json(&id), &ltext)?;
-        (id, VersionMeta::parse(&ltext)?.merge_onto(vanilla), Some(lver))
-    };
+        (version_id, meta, loader_version) = (id, VersionMeta::parse(&ltext)?.merge_onto(vanilla.clone()), Some(lver));
+    }
 
     // The game jar and libraries
-    let client = meta.downloads.as_ref().map(|d| &d.client).ok_or_else(|| Error::Other("Version has no game download".into()))?;
+    let client = vanilla.downloads.as_ref().map(|d| &d.client).ok_or_else(|| Error::Other("Version has no game download".into()))?;
     let jar = File { url: client.url.clone(), path: dirs.version_jar(mc), sha1: client.sha1.clone(), size: client.size };
     download::fetch_all(http, vec![jar], parallel, "Game files", report).await?;
-
-    let os = Os::current();
-    let libs: Vec<File> = meta
-        .libraries
-        .iter()
-        .flat_map(|l| l.files(os))
-        .map(|l| File { url: l.url, path: dirs.libraries().join(l.path), sha1: l.sha1, size: l.size })
-        .collect();
-    download::fetch_all(http, libs, parallel, "Libraries", report).await?;
+    download_libraries(http, dirs, &meta, parallel, report).await?;
 
     // Assets: sounds, languages and textures, named by hash
     let ai = meta.asset_index.as_ref().ok_or_else(|| Error::Other("Version has no asset index".into()))?;
@@ -70,7 +63,35 @@ pub async fn install(http: &reqwest::Client, dirs: &Dirs, inst: &Instance, paral
 
     // Java for this version, unless the person picked their own
     let component = meta.java_version.as_ref().map(|j| j.component.as_str()).unwrap_or("jre-legacy");
-    java::ensure_runtime(http, dirs, component, parallel, report).await?;
+    let java = java::ensure_runtime(http, dirs, component, parallel, report).await?;
+
+    if installer {
+        let ver = match &inst.loader_version {
+            Some(v) => v.clone(),
+            None => loader::latest_installer_version(http, &inst.loader, mc).await?,
+        };
+        version_id = loader::run_installer(http, dirs, &inst.loader, mc, &ver, &java, report).await?;
+        meta = crate::launch::load_meta(dirs, &version_id)?;
+        download_libraries(http, dirs, &meta, parallel, report).await?;
+        loader_version = Some(ver);
+    }
 
     Ok(Installed { version_id, loader_version })
+}
+
+/// Libraries with no download link were made by an installer. They must already be on disk.
+async fn download_libraries(http: &reqwest::Client, dirs: &Dirs, meta: &VersionMeta, parallel: usize, report: &Report) -> Result<()> {
+    let os = Os::current();
+    let mut libs = vec![];
+    for l in meta.libraries.iter().flat_map(|l| l.files(os)) {
+        let path = dirs.libraries().join(&l.path);
+        if l.url.is_empty() {
+            if !path.exists() {
+                return Err(Error::Other(format!("A loader library is missing: {}", l.path)));
+            }
+            continue;
+        }
+        libs.push(File { url: l.url, path, sha1: l.sha1, size: l.size });
+    }
+    download::fetch_all(http, libs, parallel, "Libraries", report).await
 }

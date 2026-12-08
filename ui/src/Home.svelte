@@ -1,13 +1,22 @@
 <script>
-  import { call, loaderLabel } from './lib.js'
-  import { installs, say } from './store.svelte.js'
-  let { onopen, onupgrade } = $props()
+  import { call, loaderLabel, onDrop, fmtTime } from './lib.js'
+  import { installs, games, say, play } from './store.svelte.js'
+  let { onopen, onupgrade, onaccount } = $props()
 
   let packs = $state([])
   let versions = $state([])
+  let shared = $state([])
   let adding = $state(false)
-  let form = $state({ name: '', loader: 'fabric', mcVersion: '' })
-  const loaders = [['fabric', 'Fabric'], ['quilt', 'Quilt'], ['vanilla', 'Vanilla'], ['neoforge', 'NeoForge (soon)'], ['forge', 'Forge (soon)']]
+  let form = $state({ name: '', loader: 'fabric', mcVersion: '', shared: '' })
+  let useShared = $state(false)
+  let filter = $state('')
+  let incoming = $state(null) // a .mrpack that was dropped: { path, report }
+  let over = $state(false)
+  const loaders = [['fabric', 'Fabric'], ['quilt', 'Quilt'], ['neoforge', 'NeoForge'], ['forge', 'Forge'], ['vanilla', 'Vanilla']]
+
+  const recent = $derived([...packs].filter((p) => p.last_played).sort((a, b) => b.last_played - a.last_played).slice(0, 3))
+  const tags = $derived([...new Set(packs.flatMap((p) => p.tags ?? []))].sort())
+  const shown = $derived(packs.filter((p) => !filter || (p.tags ?? []).includes(filter)))
 
   async function load() {
     try { packs = await call('list_instances') } catch (e) { say(String(e), true) }
@@ -15,16 +24,18 @@
   load()
   // Reload the list when a download starts or finishes so the Ready chip is right.
   $effect(() => { Object.values(installs).map((e) => e.state).join(); load() })
+  $effect(() => { Object.values(games.running).join(); load() })
 
   async function openForm() {
     adding = true
+    shared = (await call('shared_folders').catch(() => [])) ?? []
     if (!versions.length) {
       try { versions = await call('mc_versions'); form.mcVersion = versions[0] } catch (e) { say(String(e), true) }
     }
   }
   async function create() {
     try {
-      const p = await call('create_instance', form)
+      const p = await call('create_instance', { name: form.name, loader: form.loader, mcVersion: form.mcVersion, shared: useShared && form.shared.trim() ? form.shared.trim() : null })
       adding = false
       form.name = ''
       say(`Created ${p.name}. Downloading game files...`)
@@ -33,6 +44,30 @@
   }
   async function fav(p) { await call('set_favorite', { id: p.id, favorite: !p.favorite }); await load() }
   const pct = (e) => (e?.total ? Math.round((e.done / e.total) * 100) : 0)
+
+  // Drop a .mrpack here to import it. Berger checks it first and shows what is inside.
+  $effect(() => {
+    let off
+    onDrop(async (e) => {
+      if (e.type === 'enter' || e.type === 'over') over = true
+      else if (e.type === 'leave') over = false
+      else if (e.type === 'drop') {
+        over = false
+        const path = e.paths?.find((p) => /\.mrpack$/i.test(p))
+        if (!path) return e.paths?.length && say('Drop mods onto a pack. Drop a .mrpack here to import it.', true)
+        try { incoming = { path, report: await call('check_mrpack', { path }) } } catch (err) { say(String(err), true) }
+      }
+    }).then((f) => (off = f))
+    return () => off?.()
+  })
+  async function doImport() {
+    try {
+      const p = await call('import_mrpack', { path: incoming.path })
+      incoming = null
+      say(`Importing ${p.name}...`)
+      await load()
+    } catch (e) { say(String(e), true) }
+  }
 </script>
 
 <section class="page">
@@ -41,29 +76,65 @@
     <button class="btn light" onclick={openForm}>+ New pack</button>
   </div>
 
+  {#if incoming}
+    <div class="card form col">
+      <div style="font-weight:600">Import {incoming.report.name} {incoming.report.version}</div>
+      <div class="muted">{loaderLabel[incoming.report.loader] ?? incoming.report.loader} {incoming.report.mc_version} · {incoming.report.files} mods and files to download · {incoming.report.overrides} config files</div>
+      {#each incoming.report.problems as pr}<div class="err">{pr}</div>{/each}
+      <div style="display:flex;gap:8px">
+        <button class="btn solid" disabled={incoming.report.problems.length > 0} onclick={doImport}>Import</button>
+        <button class="btn" onclick={() => (incoming = null)}>Cancel</button>
+      </div>
+    </div>
+  {/if}
+
   {#if adding}
-    <form class="card form" onsubmit={(e) => { e.preventDefault(); create() }}>
-      <input class="in" style="flex:1" placeholder="Pack name" bind:value={form.name} required />
-      <select class="in" bind:value={form.loader}>
-        {#each loaders as [k, v]}<option value={k} disabled={k === 'forge' || k === 'neoforge'}>{v}</option>{/each}
-      </select>
-      <select class="in" bind:value={form.mcVersion}>{#each versions as v}<option>{v}</option>{/each}</select>
-      <button class="btn solid">Create</button>
-      <button type="button" class="btn" onclick={() => (adding = false)}>Cancel</button>
+    <form class="card form col" onsubmit={(e) => { e.preventDefault(); create() }}>
+      <div class="line">
+        <input class="in" style="flex:1" placeholder="Pack name" aria-label="Pack name" bind:value={form.name} required />
+        <select class="in" aria-label="Mod loader" bind:value={form.loader}>{#each loaders as [k, v]}<option value={k}>{v}</option>{/each}</select>
+        <select class="in" aria-label="Minecraft version" bind:value={form.mcVersion}>{#each versions as v}<option>{v}</option>{/each}</select>
+      </div>
+      {#if form.loader !== 'vanilla'}
+        <label class="muted" style="display:flex;gap:8px;align-items:center;font-size:13px">
+          <input type="checkbox" bind:checked={useShared} /> Share one mods folder with other packs
+          {#if useShared}<input class="in" list="shared" placeholder="Folder name" aria-label="Shared mods folder name" bind:value={form.shared} /><datalist id="shared">{#each shared as s}<option value={s}></option>{/each}</datalist>{/if}
+        </label>
+      {/if}
+      <div class="line"><button class="btn solid">Create</button><button type="button" class="btn" onclick={() => (adding = false)}>Cancel</button></div>
     </form>
+  {/if}
+
+  {#if recent.length && packs.length > 1}
+    <div>
+      <div class="label" style="margin-bottom:8px">JUMP BACK IN</div>
+      <div class="strip">
+        {#each recent as p (p.id)}
+          <button class="card jump" onclick={() => onopen(p)}><b>{p.name}</b><span class="muted mono" style="font-size:12px">{loaderLabel[p.loader] ?? p.loader} {p.mc_version} · {fmtTime(p.playtime_secs ?? 0)}</span></button>
+        {/each}
+      </div>
+    </div>
+  {/if}
+
+  {#if tags.length}
+    <div class="line" style="flex-wrap:wrap">
+      <button class="chip tag" class:accent={!filter} onclick={() => (filter = '')}>All</button>
+      {#each tags as t}<button class="chip tag" class:accent={filter === t} onclick={() => (filter = filter === t ? '' : t)}>{t}</button>{/each}
+    </div>
   {/if}
 
   {#if packs.length === 0 && !adding}
     <div class="card empty">
       <div style="font-weight:600">No packs yet</div>
-      <div class="muted">A pack is its own Minecraft setup with its own mods, shaders and worlds. Berger downloads the game for it.</div>
+      <div class="muted">A pack is its own Minecraft setup with its own mods, shaders and worlds. Berger downloads the game for it. Have a .mrpack file? Drop it here.</div>
       <button class="btn solid" onclick={openForm}>Create a pack</button>
     </div>
   {/if}
 
   <div class="grid">
-    {#each packs as p (p.id)}
+    {#each shown as p (p.id)}
       {@const e = installs[p.id]}
+      {@const ready = p.ready || e?.state === 'done'}
       <div class="card pack">
         <button class="open" onclick={() => onopen(p)} aria-label="Open {p.name}">
           <div class="mono badge">{p.name[0]}</div>
@@ -72,21 +143,27 @@
             <div class="mono muted" style="font-size:12px;margin-top:3px">{loaderLabel[p.loader] ?? p.loader} {p.mc_version}</div>
           </div>
         </button>
-        <button class="star" class:on={p.favorite} aria-label="Favorite" aria-pressed={p.favorite} onclick={() => fav(p)}>★</button>
+        <button class="star" class:on={p.favorite} aria-label="Pin {p.name}" aria-pressed={p.favorite} onclick={() => fav(p)}>★</button>
         <div class="state">
           {#if e?.state === 'running'}
             <div style="display:flex;justify-content:space-between;font-size:12px"><span>Downloading: {e.stage}</span><span class="muted">{e.done}/{e.total}</span></div>
             <div class="bar"><i style="width:{pct(e)}%"></i></div>
           {:else if e?.state === 'error'}
             <span class="chip bad">Download failed</span><button class="btn" onclick={() => call('install_game', { id: p.id })}>Retry</button>
-          {:else if p.ready || e?.state === 'done'}
-            <span class="chip accent">Ready</span>
+          {:else if games.running[p.id]}
+            <span class="chip accent">Playing</span>
+          {:else if ready}
+            <span class="chip accent">Ready</span>{#if p.playtime_secs}<span class="muted" style="font-size:12px">{fmtTime(p.playtime_secs)}</span>{/if}
           {:else}
             <span class="chip">Needs download</span><button class="btn" onclick={() => call('install_game', { id: p.id })}>Download</button>
           {/if}
         </div>
         <div style="display:flex;gap:8px">
-          <button class="btn solid" style="flex:1" disabled title="Launching arrives once Microsoft login is approved">Play</button>
+          {#if games.running[p.id]}
+            <button class="btn" style="flex:1" onclick={() => call('kill_game', { id: p.id })}>Stop</button>
+          {:else}
+            <button class="btn solid" style="flex:1" disabled={!ready} onclick={() => play(p, onaccount)}>Play</button>
+          {/if}
           <button class="btn" onclick={() => onopen(p)}>Open</button>
           <button class="btn" onclick={() => onupgrade(p)}>Upgrade</button>
         </div>
@@ -94,6 +171,8 @@
     {/each}
   </div>
 </section>
+
+{#if over}<div class="overlay"><div><b>Drop a .mrpack to import it</b></div></div>{/if}
 
 <style>
   .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px}
@@ -106,5 +185,12 @@
   .state:has(.chip){flex-direction:row;align-items:center;justify-content:space-between}
   .pack > div:last-child{grid-column:1/-1}
   .form{display:flex;gap:10px;padding:14px}
+  .form.col{flex-direction:column}
+  .line{display:flex;gap:10px;align-items:center}
   .empty{padding:28px;display:flex;flex-direction:column;align-items:flex-start;gap:10px}
+  .strip{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+  .jump{padding:12px 14px;display:flex;flex-direction:column;gap:4px;text-align:left;color:var(--text)}
+  .jump:hover{border-color:var(--accent)}
+  .tag{background:none;cursor:pointer}
+  .overlay{position:fixed;inset:0;left:232px;background:rgba(12,12,13,.86);border:2px dashed var(--accent);display:flex;align-items:center;justify-content:center;font-size:18px;z-index:40;pointer-events:none}
 </style>

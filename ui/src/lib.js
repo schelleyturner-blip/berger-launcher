@@ -4,7 +4,8 @@ const inTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
 const defaults = {
   accent: '#5eead4', memory_mb: 4096, jvm_preset: 'default', jvm_args: '', java_path: null, max_downloads: 8,
   width: 1280, height: 720, fullscreen: false, after_launch: 'keep', show_console: false,
-  pre_launch: '', wrapper: '', post_exit: '', env: '', check_updates: true
+  pre_launch: '', wrapper: '', post_exit: '', env: '', check_updates: true,
+  client_id: '', show_snapshots: false, hide_curseforge: false, crash_reports: false, max_backups: 10
 }
 const sample = {
   mod: [{ name: 'sodium-fabric-0.6.1.jar', size: 1200000, enabled: true, is_dir: false }, { name: 'lithium-fabric-0.14.3.jar', size: 800000, enabled: true, is_dir: false }, { name: 'mapview-1.4.0.jar', size: 300000, enabled: false, is_dir: false }],
@@ -14,9 +15,9 @@ const sample = {
 }
 const mock = {
   list_instances: () => [
-    { id: 'survival', name: 'Survival+', loader: 'fabric', mc_version: '1.21.1', favorite: true, ready: true, overrides: {}, created: 3 },
-    { id: 'tech-pack', name: 'Tech Pack', loader: 'quilt', mc_version: '1.21.1', favorite: true, ready: false, overrides: {}, created: 2 },
-    { id: 'cozy-farm', name: 'Cozy Farm', loader: 'vanilla', mc_version: '1.20.1', favorite: false, ready: false, overrides: {}, created: 1 }
+    { id: 'survival', name: 'Survival+', loader: 'fabric', mc_version: '1.21.1', favorite: true, ready: true, overrides: {}, created: 3, tags: ['fabric', 'friends'], playtime_secs: 41520, last_played: 1765000000, shared_mods: null },
+    { id: 'tech-pack', name: 'Tech Pack', loader: 'quilt', mc_version: '1.21.1', favorite: true, ready: false, overrides: {}, created: 2, tags: [], playtime_secs: 0, last_played: 0, shared_mods: null },
+    { id: 'cozy-farm', name: 'Cozy Farm', loader: 'vanilla', mc_version: '1.20.1', favorite: false, ready: false, overrides: {}, created: 1, tags: [], playtime_secs: 3600, last_played: 1764000000, shared_mods: 'my-mods' }
   ],
   mc_versions: () => ['1.21.4', '1.21.1', '1.20.1'],
   search_mods: ({ query, projectType }) => [
@@ -38,6 +39,32 @@ const mock = {
   get_settings: () => ({ ...defaults }), save_settings: () => null, save_overrides: () => null,
   system_info: () => ({ total_memory_mb: 16384, data_dir: 'C:\\Users\\you\\AppData\\Roaming\\berger-launcher', os: 'windows' }),
   recommended_memory: () => 6144,
+  installed_records: () => [{ project_id: 'a', version_id: 'v1', title: 'Sodium', version_number: '0.6.1', file: 'sodium-fabric-0.6.1.jar', kind: 'mod' }, { project_id: 'l', version_id: 'v2', title: 'Lithium', version_number: '0.14.3', file: 'lithium-fabric-0.14.3.jar', kind: 'mod' }],
+  list_accounts: () => [{ id: 'u1', name: 'Turner', active: true }],
+  sign_in_start: () => ({ user_code: 'AB12CD34', device_code: 'dc', verification_uri: 'https://www.microsoft.com/link', interval: 5, expires_in: 900 }),
+  sign_in_poll: () => false, set_active_account: () => null, remove_account: () => null,
+  skin_profile: () => ({ id: 'u1', name: 'Turner', skins: [{ id: 's', state: 'ACTIVE', url: '', variant: 'CLASSIC' }], capes: [{ id: 'c1', state: 'ACTIVE', url: '', alias: 'Migrator' }, { id: 'c2', state: 'INACTIVE', url: '', alias: 'Vanilla' }] }),
+  upload_skin: () => null, set_cape: () => null,
+  launch: () => null, kill_game: () => true, running_games: () => [],
+  list_backups: () => [{ name: '1765000000-before-install.zip', reason: 'before install', created: 1765000000, size: 2400000 }, { name: '1764990000-manual.zip', reason: 'manual', created: 1764990000, size: 2300000 }],
+  create_backup: () => null, restore_backup: () => null, delete_backup: () => null,
+  list_logs: () => [{ name: 'crash-reports/crash-2026-12-07_15.30.txt', kind: 'crash', size: 8200, modified: 1765000000 }, { name: 'logs/latest.log', kind: 'log', size: 52000, modified: 1765000100 }],
+  read_log: () => ({ text: '---- Minecraft Crash Report ----\nDescription: Ticking entity\n\njava.lang.OutOfMemoryError: Java heap space\n\tat net.minecraft.Foo(Foo.java:12)', findings: [{ title: 'Ran out of memory', detail: "Give this pack more memory in its Settings tab." }] }),
+  set_tags: () => null, shared_folders: () => ['my-mods'],
+  check_updates: () => [{ project_id: 'a', title: 'Sodium', from: '0.6.1', to: '0.6.2', version_id: 'v9', version_type: 'release' }],
+  install_version: () => ({ title: 'Sodium' }),
+  project_versions: () => [{ id: 'v9', version_number: '0.6.2', version_type: 'release', date_published: '2026-12-01T00:00:00Z' }, { id: 'v1', version_number: '0.6.1', version_type: 'release', date_published: '2026-11-01T00:00:00Z' }],
+  version_info: () => ({ changelog: 'Fixed a crash with shaders.\nImproved chunk loading.' }),
+  pack_health: () => ({ score: 76, checked: 12, issues: [{ level: 'warn', text: 'Create needs Flywheel, which is not installed or is turned off.' }, { level: 'error', text: 'Iris is built for forge, not fabric.' }, { level: 'info', text: '2 mods were added by hand, so Berger cannot check them.' }] }),
+  speed_pack: () => ({ installed: ['Sodium', 'Lithium'], skipped: ['modernfix'] }),
+  check_mrpack: () => ({ name: 'Cool Pack', version: '1.2', mc_version: '1.21.1', loader: 'fabric', loader_version: '0.16.9', files: 84, overrides: 12, problems: [] }),
+  import_mrpack: () => ({ id: 'cool-pack', name: 'Cool Pack', loader: 'fabric', mc_version: '1.21.1' }),
+  export_mrpack: () => 'C:\\Users\\you\\AppData\\Roaming\\berger-launcher\\profiles\\survival\\exports\\survival.mrpack',
+  hardware_scan: () => ({ cpu: 'AMD Ryzen 7 9850X3D', cores: 16, ram_mb: 32768, os: 'Windows 11' }),
+  hardware_tiers: ({ ramMb }) => [{ name: 'Smooth', memory_mb: 4096, render_distance: 12, about: 'Vanilla or light mods plus performance mods. Up to about 30 mods.', fits: true }, { name: 'Balanced', memory_mb: 6144, render_distance: 16, about: 'A normal modded game with some shaders. Up to about 100 mods.', fits: ramMb >= 8192 }, { name: 'Heavy', memory_mb: 10240, render_distance: 12, about: 'Big modpacks with 200 or more mods. Shaders will cost frames.', fits: ramMb >= 16384 }],
+  list_screenshots: () => Array.from({ length: 6 }, (_, i) => ({ pack: 'survival', name: `2026-12-0${i + 1}_21.${10 + i}.png`, modified: 1765000000 - i * 86400, size: 1800000 })),
+  screenshot_data: () => 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#1d2b3a"/><rect y="120" width="320" height="60" fill="#3b5d2e"/><circle cx="250" cy="40" r="18" fill="#fde047"/></svg>'),
+  delete_screenshot: () => null,
   detect_java: () => [{ path: 'C:\\Program Files\\Eclipse Adoptium\\jdk-21\\bin\\java.exe', version: '21.0.5', managed: false }]
 }
 
@@ -46,7 +73,7 @@ export async function call(cmd, args = {}) {
     const { invoke } = await import('@tauri-apps/api/core')
     return invoke(cmd, args)
   }
-  return mock[cmd](args)
+  return mock[cmd] ? mock[cmd](args) : null
 }
 
 // Events from Rust. In a plain browser, window.__emit(name, payload) fakes them for previews.
@@ -76,5 +103,7 @@ export function applyAccent(c) {
 }
 
 export const loaderLabel = { vanilla: 'Vanilla', fabric: 'Fabric', forge: 'Forge', neoforge: 'NeoForge', quilt: 'Quilt' }
+export const fmtTime = (s) => (s >= 3600 ? Math.floor(s / 3600) + ' h ' + Math.floor((s % 3600) / 60) + ' min' : s >= 60 ? Math.floor(s / 60) + ' min' : s ? s + ' s' : 'Not played yet')
+export const fmtDate = (s) => new Date(s * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
 export const kinds = [['mod', 'Mods'], ['resourcepack', 'Resource packs'], ['shaderpack', 'Shaders'], ['world', 'Worlds']]
 export const fmtSize = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + ' MB' : n >= 1e3 ? Math.round(n / 1e3) + ' KB' : n ? n + ' B' : '')

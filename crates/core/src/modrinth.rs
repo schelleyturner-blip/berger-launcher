@@ -1,7 +1,7 @@
 use crate::Result;
 use serde::{Deserialize, Serialize};
 use sha1::{Digest, Sha1};
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Mutex, time::{Duration, Instant}};
 
 const API: &str = "https://api.modrinth.com/v2";
 
@@ -17,6 +17,13 @@ pub struct Hit {
     pub downloads: u64,
     #[serde(default)]
     pub categories: Vec<String>,
+    /// Where the result came from. CurseForge joins this once its key is approved.
+    #[serde(default = "modrinth_name")]
+    pub source: String,
+}
+
+fn modrinth_name() -> String {
+    "modrinth".into()
 }
 
 #[derive(Debug, Deserialize)]
@@ -31,7 +38,7 @@ pub struct ProjectInfo {
     pub project_type: String,
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize, Default)]
 pub struct File {
     pub url: String,
     pub filename: String,
@@ -50,7 +57,7 @@ pub struct Dependency {
 }
 
 /// One downloadable version of a project.
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize, Default)]
 pub struct Version {
     pub id: String,
     pub project_id: String,
@@ -62,6 +69,10 @@ pub struct Version {
     pub files: Vec<File>,
     #[serde(default)]
     pub dependencies: Vec<Dependency>,
+    #[serde(default)]
+    pub changelog: Option<String>,
+    #[serde(default)]
+    pub date_published: String,
 }
 
 impl Version {
@@ -75,17 +86,44 @@ pub fn sha1_hex(bytes: &[u8]) -> String {
     Sha1::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// Answers are kept for five minutes, so browsing does not hit Modrinth's per-IP rate limit.
+const CACHE_FOR: Duration = Duration::from_secs(300);
+
 pub struct Modrinth {
     http: reqwest::Client,
+    base: String,
+    cache: Mutex<HashMap<String, (Instant, serde_json::Value)>>,
 }
 
 impl Modrinth {
     pub fn new(http: reqwest::Client) -> Self {
-        Self { http }
+        Self::with_base(http, API.into())
+    }
+
+    pub fn with_base(http: reqwest::Client, base: String) -> Self {
+        Self { http, base, cache: Mutex::new(HashMap::new()) }
     }
 
     async fn get<T: serde::de::DeserializeOwned>(&self, path: &str, query: &[(&str, String)]) -> Result<T> {
-        Ok(self.http.get(format!("{API}{path}")).query(query).send().await?.error_for_status()?.json().await?)
+        let key = format!("{path}?{query:?}");
+        if let Some((at, v)) = self.cache.lock().unwrap().get(&key) {
+            if at.elapsed() < CACHE_FOR {
+                return Ok(serde_json::from_value(v.clone())?);
+            }
+        }
+        let v: serde_json::Value = self.http.get(format!("{}{path}", self.base)).query(query).send().await?.error_for_status()?.json().await?;
+        let mut cache = self.cache.lock().unwrap();
+        if cache.len() > 300 {
+            cache.clear();
+        }
+        cache.insert(key, (Instant::now(), v.clone()));
+        Ok(serde_json::from_value(v)?)
+    }
+
+    /// The version each jar hash belongs to, for jars Modrinth knows.
+    pub async fn by_hashes(&self, hashes: &[String]) -> Result<HashMap<String, Version>> {
+        let body = serde_json::json!({"hashes": hashes, "algorithm": "sha1"});
+        Ok(self.http.post(format!("{}/version_files", self.base)).json(&body).send().await?.error_for_status()?.json().await?)
     }
 
     /// Search by type: "mod", "resourcepack", "shader" or "modpack". `loader` and `mc_version` are optional filters.
@@ -130,7 +168,7 @@ impl Modrinth {
             "loaders": [loader],
             "game_versions": [mc_version],
         });
-        Ok(self.http.post(format!("{API}/version_files/update")).json(&body).send().await?.error_for_status()?.json().await?)
+        Ok(self.http.post(format!("{}/version_files/update", self.base)).json(&body).send().await?.error_for_status()?.json().await?)
     }
 }
 
@@ -169,6 +207,46 @@ mod tests {
             "description":"D","icon_url":null,"downloads":5,"categories":["fabric"]}]}"#;
         let r: SearchResponse = serde_json::from_str(json).unwrap();
         assert_eq!(r.hits[0].title, "T");
+    }
+
+    /// A tiny local web server that answers every request with `body` and counts them.
+    async fn serve(body: &'static str) -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let hits = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let h = hits.clone();
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut s, _)) = listener.accept().await else { break };
+                h.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let mut buf = vec![0u8; 4096];
+                let _ = s.read(&mut buf).await;
+                let res = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                let _ = s.write_all(res.as_bytes()).await;
+            }
+        });
+        (url, hits)
+    }
+
+    #[tokio::test]
+    async fn repeated_lookups_come_from_the_cache() {
+        let (url, hits) = serve(r#"{"id":"P","title":"Sodium","project_type":"mod"}"#).await;
+        let m = Modrinth::with_base(reqwest::Client::new(), url);
+        for _ in 0..3 {
+            assert_eq!(m.project("sodium").await.unwrap().title, "Sodium");
+        }
+        assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 1);
+        m.project("other").await.unwrap();
+        assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
+    async fn looks_up_jars_by_hash() {
+        let (url, _) = serve(r#"{"abc":{"id":"v1","project_id":"P","version_number":"1.0","version_type":"release","game_versions":[],"loaders":[],"files":[]}}"#).await;
+        let m = Modrinth::with_base(reqwest::Client::new(), url);
+        let found = m.by_hashes(&["abc".into()]).await.unwrap();
+        assert_eq!(found["abc"].project_id, "P");
     }
 
     #[tokio::test]

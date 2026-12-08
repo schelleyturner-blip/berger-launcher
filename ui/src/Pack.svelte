@@ -1,15 +1,20 @@
 <script>
-  import { call, onDrop, loaderLabel, kinds, fmtSize } from './lib.js'
-  import { installs, say } from './store.svelte.js'
+  import { call, onDrop, loaderLabel, kinds, fmtSize, fmtTime } from './lib.js'
+  import { installs, games, say, play } from './store.svelte.js'
   import Toggle from './Toggle.svelte'
   import Memory from './Memory.svelte'
   import Jvm from './Jvm.svelte'
   import JavaPick from './JavaPick.svelte'
+  import Backups from './Backups.svelte'
+  import Logs from './Logs.svelte'
+  import Health from './Health.svelte'
 
-  let { pack, onbrowse } = $props()
+  let { pack, onbrowse, onaccount } = $props()
 
   let tab = $state('mod')
   let items = $state([])
+  let records = $state([])
+  let updates = $state([])
   let over = $state(false)
   let armed = $state('')
   let glob = $state(null)
@@ -17,14 +22,29 @@
   let rec = $state(null)
   // svelte-ignore state_referenced_locally
   let ov = $state({ ...pack.overrides })
+  // svelte-ignore state_referenced_locally
+  let tags = $state([...(pack.tags ?? [])])
+  let tagText = $state('')
+  let openVersions = $state('')
+  let versions = $state([])
+  let log = $state('')
+  let busy = $state(false)
 
   const prog = $derived(installs[pack.id])
   const pct = $derived(prog && prog.total ? Math.round((prog.done / prog.total) * 100) : 0)
+  const running = $derived(games.running[pack.id])
+  const ready = $derived(pack.ready || prog?.state === 'done')
+  const tabs = [...kinds, ['backups', 'Backups'], ['logs', 'Logs'], ['health', 'Health'], ['settings', 'Settings']]
+  const content = ['mod', 'resourcepack', 'shaderpack', 'world']
   const empty = { mod: 'No mods yet.', resourcepack: 'No resource packs yet.', shaderpack: 'No shader packs yet.', world: 'No worlds yet.' }
+  const known = $derived(Object.fromEntries(records.map((r) => [r.file, r])))
 
   async function load() {
-    if (tab === 'settings') return
-    try { items = await call('list_content', { id: pack.id, kind: tab }) } catch (e) { say(String(e), true) }
+    if (!content.includes(tab)) return
+    try {
+      items = await call('list_content', { id: pack.id, kind: tab })
+      records = (await call('installed_records', { id: pack.id })) ?? []
+    } catch (e) { say(String(e), true) }
   }
   $effect(() => { tab; load() })
 
@@ -32,6 +52,7 @@
     glob = await call('get_settings')
     sys = await call('system_info')
     rec = await call('recommended_memory', { id: pack.id })
+    if (pack.ready) updates = (await call('check_updates', { id: pack.id }).catch(() => [])) ?? []
   }
   init()
 
@@ -48,7 +69,7 @@
           const res = await call('add_files', { id: pack.id, paths: e.paths })
           const ok = res.filter((r) => r.ok)
           const bad = res.filter((r) => !r.ok)
-          if (ok.length) { tab = ok[0].kind; await load() }
+          if (ok.length && content.includes(ok[0].kind)) { tab = ok[0].kind; await load() }
           say(bad.length ? `${bad[0].name}: ${bad[0].message}` : `Added ${ok.length} ${ok.length === 1 ? 'file' : 'files'} to ${pack.name}`, bad.length > 0)
         } catch (err) { say(String(err), true) }
       }
@@ -65,29 +86,75 @@
     try { await call('remove_content', { id: pack.id, kind: tab, name: it.name }); await load() } catch (e) { say(String(e), true) }
   }
 
+  // Updates and older versions
+  async function applyVersion(versionId, title) {
+    busy = true
+    try {
+      await call('install_version', { id: pack.id, versionId })
+      say(`${title} updated.`)
+      updates = updates.filter((u) => u.version_id !== versionId)
+      openVersions = ''
+      await load()
+    } catch (e) { say(String(e), true) }
+    busy = false
+  }
+  async function updateAll() {
+    for (const u of [...updates]) await applyVersion(u.version_id, u.title)
+  }
+  async function showVersions(r) {
+    if (openVersions === r.project_id) { openVersions = ''; return }
+    openVersions = r.project_id
+    versions = []
+    log = ''
+    versions = (await call('project_versions', { id: pack.id, project: r.project_id }).catch((e) => { say(String(e), true); return [] })) ?? []
+  }
+  async function changelog(v) {
+    log = (await call('version_info', { versionId: v.id }).catch(() => null))?.changelog || 'No changelog.'
+  }
+  async function faster() {
+    busy = true
+    try {
+      const r = await call('speed_pack', { id: pack.id })
+      say(r.installed.length ? `Added ${r.installed.join(', ')}.` : 'Those mods are already in.')
+      await load()
+    } catch (e) { say(String(e), true) }
+    busy = false
+  }
+  async function exportPack() {
+    try { const p = await call('export_mrpack', { id: pack.id }); say('Saved a modpack file in the pack folder: ' + p.split(/[\\/]/).pop()); call('open_folder', { id: pack.id, sub: '' }) } catch (e) { say(String(e), true) }
+  }
+
+  // Tags
+  async function saveTags(next) { tags = next; await call('set_tags', { id: pack.id, tags: next }).catch((e) => say(String(e), true)) }
+  function addTag() { const t = tagText.trim(); tagText = ''; if (t) saveTags([...new Set([...tags, t.toLowerCase()])]) }
+
   // Per-pack overrides. A group is "custom" when its values are set.
   async function setOv(patch) {
     ov = { ...ov, ...patch }
     try { await call('save_overrides', { id: pack.id, overrides: $state.snapshot(ov) }) } catch (e) { say(String(e), true) }
   }
-  const custom = {
-    memory: () => ov.memory_mb != null,
-    jvm: () => ov.jvm_preset != null,
-    java: () => ov.java_path != null,
-    window: () => ov.width != null
-  }
+  const custom = { memory: () => ov.memory_mb != null, jvm: () => ov.jvm_preset != null, java: () => ov.java_path != null, window: () => ov.width != null }
 </script>
 
 <section class="page">
   <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px">
     <div>
       <h1>{pack.name}</h1>
-      <div class="mono muted" style="margin-top:6px;font-size:12px">{loaderLabel[pack.loader] ?? pack.loader} {pack.mc_version}</div>
+      <div class="mono muted" style="margin-top:6px;font-size:12px">{loaderLabel[pack.loader] ?? pack.loader} {pack.mc_version} · {fmtTime(pack.playtime_secs ?? 0)}{pack.shared_mods ? ` · shares mods "${pack.shared_mods}"` : ''}</div>
+      <div class="tags">
+        {#each tags as t}<span class="chip">{t} <button class="x" aria-label="Remove tag {t}" onclick={() => saveTags(tags.filter((x) => x !== t))}>×</button></span>{/each}
+        <input class="tagin" placeholder="+ tag" aria-label="Add tag" bind:value={tagText} onkeydown={(e) => e.key === 'Enter' && addTag()} onblur={addTag} />
+      </div>
     </div>
-    <div style="display:flex;gap:8px">
+    <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end">
       <button class="btn" onclick={() => onbrowse(pack)}>+ Add from Browse</button>
+      <button class="btn" onclick={exportPack}>Export</button>
       <button class="btn" onclick={() => call('open_folder', { id: pack.id })}>Open folder</button>
-      <button class="btn solid" disabled title="Launching arrives once Microsoft login is approved">Play</button>
+      {#if running}
+        <button class="btn" onclick={() => call('kill_game', { id: pack.id })}>Stop</button>
+      {:else}
+        <button class="btn solid" disabled={!ready} onclick={() => play(pack, onaccount)}>Play</button>
+      {/if}
     </div>
   </div>
 
@@ -98,34 +165,66 @@
     </div>
   {:else if prog?.state === 'error'}
     <div class="card status"><span class="err">Download failed: {prog.message}</span><button class="btn" onclick={() => call('install_game', { id: pack.id })}>Retry</button></div>
-  {:else if !pack.ready && prog?.state !== 'done'}
+  {:else if !ready}
     <div class="card status"><span class="muted">Game files are not downloaded yet.</span><button class="btn accent" onclick={() => call('install_game', { id: pack.id })}>Download</button></div>
   {/if}
 
+  {#if updates.length}
+    <div class="card status">
+      <span>{updates.length} {updates.length === 1 ? 'update' : 'updates'} available: {updates.map((u) => u.title).join(', ')}</span>
+      <button class="btn accent" disabled={busy} onclick={updateAll}>Update all</button>
+    </div>
+  {/if}
+
   <div class="tabs">
-    {#each kinds as [k, label]}<button class:on={tab === k} onclick={() => (tab = k)}>{label}</button>{/each}
-    <button class:on={tab === 'settings'} onclick={() => (tab = 'settings')}>Settings</button>
+    {#each tabs as [k, label]}<button class:on={tab === k} onclick={() => (tab = k)}>{label}</button>{/each}
   </div>
 
-  {#if tab !== 'settings'}
+  {#if content.includes(tab)}
     {#if items.length === 0}
       <div class="drop">
         <div style="font-weight:600">{empty[tab]}</div>
         <div class="muted">Drag mods, resource packs, shaders or worlds onto this window. Berger puts each in the right folder.</div>
+        {#if tab === 'mod' && pack.loader !== 'vanilla'}<div><button class="btn accent" disabled={busy} onclick={faster}>Add performance mods</button></div>{/if}
       </div>
     {:else}
       <div style="display:flex;flex-direction:column;gap:6px">
         {#each items as it (it.name)}
+          {@const r = known[it.name.replace(/\.disabled$/, '')]}
+          {@const up = r && updates.find((u) => u.project_id === r.project_id)}
           <div class="card item" class:off={!it.enabled}>
-            <div style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{it.name.replace(/\.disabled$/, '')}</div>
+            <div style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
+              {#if r}<b>{r.title}</b> <span class="muted">{r.version_number}</span>{:else}{it.name.replace(/\.disabled$/, '')}{/if}
+              {#if up}<span class="chip accent" style="margin-left:8px">{up.to} available</span>{/if}
+            </div>
             <span class="muted" style="font-size:12px">{fmtSize(it.size)}</span>
+            {#if r}<button class="btn" onclick={() => showVersions(r)}>Versions</button>{/if}
             {#if tab === 'mod'}<Toggle on={it.enabled} label="Enable {it.name}" onchange={() => toggle(it)} />{/if}
             <button class="btn" class:bad={armed === it.name} onclick={() => del(it)}>{armed === it.name ? 'Sure?' : 'Delete'}</button>
           </div>
+          {#if r && openVersions === r.project_id}
+            <div class="card vers">
+              {#each versions as v (v.id)}
+                <div class="vrow">
+                  <span class="mono">{v.version_number}</span><span class="chip">{v.version_type}</span>
+                  <span style="flex:1"></span>
+                  <button class="btn" onclick={() => changelog(v)}>Changelog</button>
+                  <button class="btn accent" disabled={busy || v.id === r.version_id} onclick={() => applyVersion(v.id, r.title)}>{v.id === r.version_id ? 'Current' : 'Use this'}</button>
+                </div>
+              {:else}<div class="muted">Loading versions...</div>{/each}
+              {#if log}<pre class="cl">{log}</pre>{/if}
+            </div>
+          {/if}
         {/each}
       </div>
-      <div class="muted" style="font-size:12px">Drag more files onto the window to add them.</div>
+      <div class="muted" style="font-size:12px">Drag more files onto the window to add them.{#if tab === 'mod' && pack.loader !== 'vanilla'}{' '}<button class="link" disabled={busy} onclick={faster}>Add performance mods</button>{/if}</div>
     {/if}
+  {:else if tab === 'backups'}
+    <Backups {pack} onrestore={load} />
+  {:else if tab === 'logs'}
+    <Logs {pack} />
+  {:else if tab === 'health'}
+    <Health {pack} onchange={load} />
   {:else if glob}
     <div class="muted" style="font-size:13px">Anything you leave off uses your default from Settings.</div>
     <div class="card sec">
@@ -165,16 +264,23 @@
   {/if}
 </section>
 
-{#if over}
+{#if over && content.includes(tab)}
   <div class="overlay"><div><b>Drop to add to {pack.name}</b><div class="muted">Mods, resource packs, shaders and worlds go in the right folder.</div></div></div>
 {/if}
 
 <style>
   .status{padding:12px 16px;display:flex;flex-direction:column;gap:8px}
   .status:has(button){flex-direction:row;justify-content:space-between;align-items:center}
-  .drop{border:1px dashed var(--line2);border-radius:6px;padding:36px;text-align:center;display:flex;flex-direction:column;gap:6px}
+  .drop{border:1px dashed var(--line2);border-radius:6px;padding:36px;text-align:center;display:flex;flex-direction:column;gap:10px;align-items:center}
   .item{display:flex;align-items:center;gap:14px;padding:10px 14px}
   .item.off{opacity:.55}
   .btn.bad{border-color:#f87171;color:#f87171}
+  .tags{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px;align-items:center}
+  .x{background:none;border:0;padding:0 0 0 4px;color:var(--mute);font-size:13px}
+  .tagin{width:70px;background:none;border:0;border-bottom:1px solid var(--line2);padding:1px 2px;font-size:12px;color:var(--text)}
+  .vers{padding:10px 14px;margin:-2px 0 4px 18px;display:flex;flex-direction:column;gap:8px}
+  .vrow{display:flex;align-items:center;gap:10px}
+  .cl{margin:0;padding:10px;background:#09090a;border-radius:6px;font-size:12px;white-space:pre-wrap;max-height:160px;overflow:auto}
+  .link{background:none;border:0;padding:0;color:var(--accent);text-decoration:underline;font-size:12px}
   .overlay{position:fixed;inset:0;left:232px;background:rgba(12,12,13,.86);border:2px dashed var(--accent);display:flex;align-items:center;justify-content:center;text-align:center;font-size:18px;z-index:40;pointer-events:none}
 </style>

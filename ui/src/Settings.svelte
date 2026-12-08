@@ -18,6 +18,15 @@
   }
   load()
 
+  // Hardware: scanned here, or type your own numbers to see what a computer like that suits.
+  let hw = $state(null)
+  let tiers = $state([])
+  async function scan() {
+    hw = await call('hardware_scan')
+    await retier()
+  }
+  async function retier() { tiers = (await call('hardware_tiers', { ramMb: Math.round(+hw.ram_mb || 0), cores: Math.round(+hw.cores || 1) })) ?? [] }
+
   // Every change saves itself half a second after the last one.
   function set(patch) {
     Object.assign(cfg, patch)
@@ -69,6 +78,31 @@
     </div>
 
     <div class="card sec">
+      <h2>Your computer</h2>
+      <div class="field">
+        <div><div class="name">Hardware check</div><div class="hint">Reads your CPU and memory on this computer to suggest a pack size. Nothing is sent anywhere.</div></div>
+        <button class="btn" onclick={scan}>{hw ? 'Scan again' : 'Scan this computer'}</button>
+      </div>
+      {#if hw}
+        <div class="field col">
+          <div class="hint mono">{hw.cpu || 'Unknown CPU'} · {hw.os}</div>
+          <div class="ctl"><input class="in num" type="number" min="1" value={hw.cores} onchange={(e) => { hw.cores = +e.currentTarget.value; retier() }} aria-label="CPU cores" /> cores
+            <input class="in num" type="number" min="1024" step="1024" value={hw.ram_mb} onchange={(e) => { hw.ram_mb = +e.currentTarget.value; retier() }} aria-label="Memory in MB" /> MB memory</div>
+          <div class="tiers">
+            {#each tiers as t}
+              <div class="card tier" class:no={!t.fits}>
+                <div style="display:flex;justify-content:space-between"><b>{t.name}</b><span class="chip" class:accent={t.fits}>{t.fits ? 'Suits it' : 'Too big'}</span></div>
+                <div class="hint">{t.about}</div>
+                <div class="mono muted" style="font-size:12px">{(t.memory_mb / 1024).toFixed(0)} GB memory · {t.render_distance} chunks</div>
+                {#if t.fits}<button class="btn" onclick={() => set({ memory_mb: t.memory_mb })}>Use {(t.memory_mb / 1024).toFixed(0)} GB as default</button>{/if}
+              </div>
+            {/each}
+          </div>
+        </div>
+      {/if}
+    </div>
+
+    <div class="card sec">
       <h2>Game window</h2>
       <div class="field">
         <div><div class="name">Window size</div><div class="hint">Size of the game window when it opens.</div></div>
@@ -115,6 +149,26 @@
         <div><div class="name">Check for updates</div><div class="hint">Looks for a new Berger version when the app starts.</div></div>
         <Toggle on={cfg.check_updates} label="Check for updates" onchange={(v) => set({ check_updates: v })} />
       </div>
+      <div class="field">
+        <div><div class="name">Microsoft app ID</div><div class="hint">Sign-in needs an app registered at Azure and approved by Mojang. Paste its Application (client) ID here. Berger never borrows another launcher's ID.</div></div>
+        <input class="in" style="width:280px" placeholder="00000000-0000-0000-0000-000000000000" value={cfg.client_id} oninput={(e) => set({ client_id: e.currentTarget.value.trim() })} aria-label="Microsoft app ID" />
+      </div>
+      <div class="field">
+        <div><div class="name">Show snapshots</div><div class="hint">Adds snapshots and pre-releases to the version list when you make a pack.</div></div>
+        <Toggle on={cfg.show_snapshots} label="Show snapshots" onchange={(v) => set({ show_snapshots: v })} />
+      </div>
+      <div class="field">
+        <div><div class="name">Hide CurseForge</div><div class="hint">CurseForge support is not in yet. When it is, this keeps Browse to Modrinth only.</div></div>
+        <Toggle on={cfg.hide_curseforge} label="Hide CurseForge" onchange={(v) => set({ hide_curseforge: v })} />
+      </div>
+      <div class="field">
+        <div><div class="name">Backups to keep</div><div class="hint">Per pack. Berger saves one before it changes your mods, and deletes the oldest past this number.</div></div>
+        <input class="in num" type="number" min="1" max="100" value={cfg.max_backups} onchange={(e) => set({ max_backups: Math.min(100, Math.max(1, Math.round(+e.currentTarget.value || 10))) })} aria-label="Backups to keep" />
+      </div>
+      <div class="field">
+        <div><div class="name">Send crash reports</div><div class="hint">Off by default. Nothing is sent yet, even when this is on. It only records your choice for when reports exist.</div></div>
+        <Toggle on={cfg.crash_reports} label="Send crash reports" onchange={(v) => set({ crash_reports: v })} />
+      </div>
       <div class="field col">
         <div class="hint">Berger Launcher 0.1.0 · GPL-3.0 · No ads, no tracking. Not an official Minecraft product, and not approved by or associated with Mojang or Microsoft.</div>
       </div>
@@ -129,4 +183,7 @@
   input[type=color]{width:34px;height:24px;padding:0;border:1px solid var(--line2);border-radius:5px;background:none}
   .field.col{flex-direction:column;align-items:stretch;gap:8px}
   .wide{width:100%}
+  .tiers{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}
+  .tier{padding:12px;display:flex;flex-direction:column;gap:6px}
+  .tier.no{opacity:.5}
 </style>

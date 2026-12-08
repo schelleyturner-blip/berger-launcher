@@ -2,18 +2,26 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use berger_core::{
+    auth::{AccountInfo, DeviceCode, Profile},
+    backup::Backup,
     content::{Added, Item, Kind},
     download::{Progress, Report},
-    install::Record,
+    hardware::{self, Hardware, Tier},
+    health::Health,
+    install::{Record, Update},
     instance::Instance,
     java::JavaInfo,
-    modrinth::Hit,
+    logs::{Finding, LogFile},
+    modrinth::{Hit, Version},
+    mrpack::PackReport,
+    play::{Events, GameEvent},
+    screens::Shot,
     settings::{self, Overrides, Settings},
     upgrade, Core,
 };
 use serde::Serialize;
 use std::{path::PathBuf, sync::Arc};
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 /// Tauri wants errors as strings the UI can show.
 type Res<T> = Result<T, String>;
@@ -35,7 +43,8 @@ struct InstallEvent {
     message: String,
 }
 
-fn start_install(app: AppHandle, core: Arc<Core>, id: String) {
+/// Download a pack's game files in the background. With a modpack file, its mods come first.
+fn start_install(app: AppHandle, core: Arc<Core>, id: String, pack: Option<PathBuf>) {
     tauri::async_runtime::spawn(async move {
         let (app2, id2) = (app.clone(), id.clone());
         let report: Report = Arc::new(move |p: Progress| {
@@ -44,7 +53,11 @@ fn start_install(app: AppHandle, core: Arc<Core>, id: String) {
                 InstallEvent { id: id2.clone(), state: "running", stage: p.stage, done: p.done, total: p.total, message: String::new() },
             );
         });
-        let (state, message) = match core.install_game(&id, &report).await {
+        let result = match &pack {
+            Some(path) => core.finish_mrpack(&id, path, &report).await,
+            None => core.install_game(&id, &report).await,
+        };
+        let (state, message) = match result {
             Ok(()) => ("done", String::new()),
             Err(e) => ("error", e.to_string()),
         };
@@ -59,9 +72,9 @@ fn list_instances(core: Shared) -> Res<Vec<Instance>> {
 
 /// Makes the pack, then starts downloading its game files in the background.
 #[tauri::command]
-fn create_instance(app: AppHandle, core: Shared, name: String, loader: String, mc_version: String) -> Res<Instance> {
-    let inst = core.instances.create(&name, &loader, &mc_version).map_err(s)?;
-    start_install(app, core.inner().clone(), inst.id.clone());
+fn create_instance(app: AppHandle, core: Shared, name: String, loader: String, mc_version: String, shared: Option<String>) -> Res<Instance> {
+    let inst = core.create_instance(&name, &loader, &mc_version, shared.as_deref()).map_err(s)?;
+    start_install(app, core.inner().clone(), inst.id.clone(), None);
     Ok(inst)
 }
 
@@ -69,7 +82,7 @@ fn create_instance(app: AppHandle, core: Shared, name: String, loader: String, m
 #[tauri::command]
 fn install_game(app: AppHandle, core: Shared, id: String) -> Res<()> {
     core.instances.get(&id).map_err(s)?;
-    start_install(app, core.inner().clone(), id);
+    start_install(app, core.inner().clone(), id, None);
     Ok(())
 }
 
@@ -86,7 +99,7 @@ fn delete_instance(core: Shared, id: String) -> Res<()> {
 #[tauri::command]
 async fn mc_versions(core: Shared<'_>) -> Res<Vec<String>> {
     let m = core.mojang.manifest().await.map_err(s)?;
-    Ok(m.releases().iter().map(|v| v.id.clone()).collect())
+    Ok(m.list(core.settings.get().show_snapshots).iter().map(|v| v.id.clone()).collect())
 }
 
 #[tauri::command]
@@ -102,6 +115,11 @@ async fn install_project(core: Shared<'_>, id: String, project: String, kind: Ki
 #[tauri::command]
 fn installed_projects(core: Shared, id: String) -> Res<Vec<String>> {
     core.installed_projects(&id).map_err(s)
+}
+
+#[tauri::command]
+fn installed_records(core: Shared, id: String) -> Res<Vec<Record>> {
+    core.records(&id).map_err(s)
 }
 
 #[tauri::command]
@@ -121,8 +139,14 @@ fn remove_content(core: Shared, id: String, kind: Kind, name: String) -> Res<()>
 
 /// Files dropped onto the window. Each one is sorted into mods, resource packs, shaders or worlds.
 #[tauri::command]
-fn add_files(core: Shared, id: String, paths: Vec<PathBuf>) -> Res<Vec<Added>> {
-    core.add_files(&id, &paths).map_err(s)
+async fn add_files(core: Shared<'_>, id: String, paths: Vec<PathBuf>) -> Res<Vec<Added>> {
+    let added = core.add_files(&id, &paths).map_err(s)?;
+    // Ask Modrinth who the new mods are, so they can be updated later. Not needed to add them, so a failure is fine.
+    let mods: Vec<String> = added.iter().filter(|a| a.ok && a.kind == Some(Kind::Mod)).map(|a| a.name.clone()).collect();
+    if !mods.is_empty() {
+        let _ = core.track_files(&id, &mods).await;
+    }
+    Ok(added)
 }
 
 /// With no pack: the Berger data folder. With a pack: the pack or one of its folders.
@@ -134,6 +158,11 @@ fn open_folder(core: Shared, id: Option<String>, sub: Option<String>) -> Res<()>
     };
     std::fs::create_dir_all(&path).map_err(s)?;
     berger_core::open_path(&path).map_err(s)
+}
+
+#[tauri::command]
+fn open_url(url: String) -> Res<()> {
+    berger_core::open_url(&url).map_err(s)
 }
 
 #[tauri::command]
@@ -199,6 +228,233 @@ async fn upgrade_check(core: Shared<'_>, id: String, target: String) -> Res<Upgr
     Ok(UpgradeReport { summary: upgrade::summarize(&rows), rows })
 }
 
+// ---- Playing ----
+
+#[derive(Clone, Serialize)]
+struct GameLine {
+    id: String,
+    line: String,
+}
+
+#[derive(Clone, Serialize)]
+struct GameExit {
+    id: String,
+    code: Option<i32>,
+    secs: u64,
+}
+
+#[tauri::command]
+async fn launch(app: AppHandle, core: Shared<'_>, id: String, account: Option<String>) -> Res<()> {
+    let (a, i) = (app.clone(), id.clone());
+    let events: Events = Arc::new(move |e| match e {
+        GameEvent::Log(line) => {
+            let _ = a.emit("game-log", GameLine { id: i.clone(), line });
+        }
+        GameEvent::Exit { code, secs } => {
+            let _ = a.emit("game-exit", GameExit { id: i.clone(), code, secs });
+        }
+    });
+    core.inner().launch(&id, account.as_deref(), events).await.map_err(s)?;
+    let _ = app.emit("game-started", id.clone());
+    match core.settings.get().after_launch.as_str() {
+        "minimize" => {
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.minimize();
+            }
+        }
+        "close" => app.exit(0),
+        _ => {}
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn kill_game(core: Shared, id: String) -> bool {
+    core.kill(&id)
+}
+
+#[tauri::command]
+fn running_games(core: Shared) -> Vec<String> {
+    core.running()
+}
+
+// ---- Accounts ----
+
+#[tauri::command]
+fn list_accounts(core: Shared) -> Vec<AccountInfo> {
+    core.accounts.list()
+}
+
+#[tauri::command]
+async fn sign_in_start(core: Shared<'_>) -> Res<DeviceCode> {
+    core.sign_in_start().await.map_err(s)
+}
+
+#[tauri::command]
+async fn sign_in_poll(core: Shared<'_>, device_code: String) -> Res<bool> {
+    core.sign_in_poll(&device_code).await.map_err(s)
+}
+
+#[tauri::command]
+fn set_active_account(core: Shared, id: String) -> Res<()> {
+    core.accounts.set_active(&id).map_err(s)
+}
+
+#[tauri::command]
+fn remove_account(core: Shared, id: String) -> Res<()> {
+    core.accounts.remove(&id).map_err(s)
+}
+
+#[tauri::command]
+async fn skin_profile(core: Shared<'_>, account: Option<String>) -> Res<Profile> {
+    core.skin_profile(account.as_deref()).await.map_err(s)
+}
+
+#[tauri::command]
+async fn upload_skin(core: Shared<'_>, account: Option<String>, path: PathBuf, variant: String) -> Res<()> {
+    core.upload_skin(account.as_deref(), &path, &variant).await.map_err(s)
+}
+
+#[tauri::command]
+async fn set_cape(core: Shared<'_>, account: Option<String>, cape: Option<String>) -> Res<()> {
+    core.set_cape(account.as_deref(), cape.as_deref()).await.map_err(s)
+}
+
+// ---- Pack safety, logs, tags ----
+
+#[tauri::command]
+fn list_backups(core: Shared, id: String) -> Res<Vec<Backup>> {
+    core.backups(&id).map_err(s)
+}
+
+#[tauri::command]
+fn create_backup(core: Shared, id: String) -> Res<Option<Backup>> {
+    core.create_backup(&id).map_err(s)
+}
+
+#[tauri::command]
+fn restore_backup(core: Shared, id: String, name: String) -> Res<()> {
+    core.restore_backup(&id, &name).map_err(s)
+}
+
+#[tauri::command]
+fn delete_backup(core: Shared, id: String, name: String) -> Res<()> {
+    core.delete_backup(&id, &name).map_err(s)
+}
+
+#[tauri::command]
+fn list_logs(core: Shared, id: String) -> Res<Vec<LogFile>> {
+    core.logs(&id).map_err(s)
+}
+
+#[derive(Serialize)]
+struct LogText {
+    text: String,
+    findings: Vec<Finding>,
+}
+
+#[tauri::command]
+fn read_log(core: Shared, id: String, name: String) -> Res<LogText> {
+    core.read_log(&id, &name).map(|(text, findings)| LogText { text, findings }).map_err(s)
+}
+
+#[tauri::command]
+fn set_tags(core: Shared, id: String, tags: Vec<String>) -> Res<()> {
+    core.instances.set_tags(&id, tags).map_err(s)
+}
+
+#[tauri::command]
+fn shared_folders(core: Shared) -> Vec<String> {
+    core.shared_folders()
+}
+
+// ---- Modrinth depth ----
+
+#[tauri::command]
+async fn check_updates(core: Shared<'_>, id: String) -> Res<Vec<Update>> {
+    core.check_updates(&id).await.map_err(s)
+}
+
+#[tauri::command]
+async fn install_version(core: Shared<'_>, id: String, version_id: String) -> Res<Record> {
+    core.install_version(&id, &version_id).await.map_err(s)
+}
+
+#[tauri::command]
+async fn project_versions(core: Shared<'_>, id: String, project: String) -> Res<Vec<Version>> {
+    core.project_versions(&id, &project).await.map_err(s)
+}
+
+#[tauri::command]
+async fn version_info(core: Shared<'_>, version_id: String) -> Res<Version> {
+    core.version_info(&version_id).await.map_err(s)
+}
+
+#[tauri::command]
+async fn pack_health(core: Shared<'_>, id: String) -> Res<Health> {
+    core.health(&id).await.map_err(s)
+}
+
+#[derive(Serialize)]
+struct SpeedResult {
+    installed: Vec<String>,
+    skipped: Vec<String>,
+}
+
+#[tauri::command]
+async fn speed_pack(core: Shared<'_>, id: String) -> Res<SpeedResult> {
+    core.install_speed_pack(&id).await.map(|(installed, skipped)| SpeedResult { installed, skipped }).map_err(s)
+}
+
+#[tauri::command]
+fn check_mrpack(core: Shared, path: PathBuf) -> Res<PackReport> {
+    core.check_mrpack(&path).map_err(s)
+}
+
+#[tauri::command]
+fn import_mrpack(app: AppHandle, core: Shared, path: PathBuf) -> Res<Instance> {
+    let inst = core.begin_mrpack(&path).map_err(s)?;
+    start_install(app, core.inner().clone(), inst.id.clone(), Some(path));
+    Ok(inst)
+}
+
+/// Writes `<pack>/exports/<id>.mrpack` and returns where it went.
+#[tauri::command]
+async fn export_mrpack(core: Shared<'_>, id: String) -> Res<String> {
+    let dir = core.pack_folder(&id, None).map_err(s)?.join("exports");
+    std::fs::create_dir_all(&dir).map_err(s)?;
+    let dest = dir.join(format!("{id}.mrpack"));
+    core.export_mrpack(&id, &dest).await.map_err(s)?;
+    Ok(dest.to_string_lossy().into_owned())
+}
+
+// ---- Computer and screenshots ----
+
+#[tauri::command]
+fn hardware_scan() -> Hardware {
+    hardware::scan()
+}
+
+#[tauri::command]
+fn hardware_tiers(ram_mb: u64, cores: usize) -> Vec<Tier> {
+    hardware::tiers(ram_mb, cores)
+}
+
+#[tauri::command]
+fn list_screenshots(core: Shared, id: Option<String>) -> Res<Vec<Shot>> {
+    core.screenshots(id.as_deref()).map_err(s)
+}
+
+#[tauri::command]
+fn screenshot_data(core: Shared, id: String, name: String) -> Res<String> {
+    core.screenshot_data(&id, &name).map_err(s)
+}
+
+#[tauri::command]
+fn delete_screenshot(core: Shared, id: String, name: String) -> Res<()> {
+    core.delete_screenshot(&id, &name).map_err(s)
+}
+
 fn main() {
     let core = Core::new().expect("could not start Berger core");
     tauri::Builder::default()
@@ -213,6 +469,8 @@ fn main() {
             search_mods,
             install_project,
             installed_projects,
+            installed_records,
+            open_url,
             list_content,
             toggle_content,
             remove_content,
@@ -224,7 +482,40 @@ fn main() {
             system_info,
             recommended_memory,
             detect_java,
-            upgrade_check
+            upgrade_check,
+            launch,
+            kill_game,
+            running_games,
+            list_accounts,
+            sign_in_start,
+            sign_in_poll,
+            set_active_account,
+            remove_account,
+            skin_profile,
+            upload_skin,
+            set_cape,
+            list_backups,
+            create_backup,
+            restore_backup,
+            delete_backup,
+            list_logs,
+            read_log,
+            set_tags,
+            shared_folders,
+            check_updates,
+            install_version,
+            project_versions,
+            version_info,
+            pack_health,
+            speed_pack,
+            check_mrpack,
+            import_mrpack,
+            export_mrpack,
+            hardware_scan,
+            hardware_tiers,
+            list_screenshots,
+            screenshot_data,
+            delete_screenshot
         ])
         .run(tauri::generate_context!())
         .expect("error while running Berger Launcher");

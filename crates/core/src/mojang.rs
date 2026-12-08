@@ -38,6 +38,11 @@ impl Manifest {
         self.versions.iter().find(|v| v.id == id)
     }
 
+    /// Releases, plus snapshots and pre-releases when asked. Newest first.
+    pub fn list(&self, snapshots: bool) -> Vec<&Version> {
+        self.versions.iter().filter(|v| v.kind == "release" || (snapshots && v.kind == "snapshot")).collect()
+    }
+
     /// Releases only, newest first (the manifest is already in that order).
     pub fn releases(&self) -> Vec<&Version> {
         self.versions.iter().filter(|v| v.kind == "release").collect()
@@ -78,6 +83,13 @@ mod tests {
         assert_eq!(m.latest_release(), "1.21.4");
         let ids: Vec<_> = m.releases().iter().map(|v| v.id.as_str()).collect();
         assert_eq!(ids, ["1.21.4", "1.21.1"]);
+    }
+
+    #[test]
+    fn snapshots_only_when_asked() {
+        let m = Manifest::parse(SAMPLE).unwrap();
+        assert_eq!(m.list(false).len(), 2);
+        assert_eq!(m.list(true)[0].id, "25w02a");
     }
 
     #[test]

@@ -11,7 +11,7 @@
     "windows": [
       { "title": "Berger Launcher", "width": 1200, "height": 800, "minWidth": 900, "minHeight": 600 }
     ],
-    "security": { "csp": "default-src 'self'; img-src 'self' https://cdn.modrinth.com data:; style-src 'self' 'unsafe-inline'" }
+    "security": { "csp": "default-src 'self'; img-src 'self' https://cdn.modrinth.com https://textures.minecraft.net data:; style-src 'self' 'unsafe-inline'" }
   },
   "bundle": {
     "active": true,

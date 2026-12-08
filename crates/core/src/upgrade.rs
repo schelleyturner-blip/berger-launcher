@@ -71,6 +71,7 @@ mod tests {
             loaders: vec![],
             files: vec![],
             dependencies: vec![],
+            ..Default::default()
         }
     }
 

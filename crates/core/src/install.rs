@@ -109,6 +109,106 @@ pub async fn install_project(mr: &Modrinth, http: &reqwest::Client, inst: &Insta
     Ok(added)
 }
 
+/// Where a record's file is now, whether the mod is on or off.
+pub fn on_disk(dir: &Path, r: &Record) -> Option<(std::path::PathBuf, bool)> {
+    let p = dir.join(r.kind.dir()).join(&r.file);
+    if p.exists() {
+        return Some((p, true));
+    }
+    let off = p.with_file_name(format!("{}.disabled", r.file));
+    off.exists().then_some((off, false))
+}
+
+fn sha1_file(p: &Path) -> Option<String> {
+    fs::read(p).ok().map(|b| crate::modrinth::sha1_hex(&b))
+}
+
+/// Jars dropped in by hand: ask Modrinth who they are, and remember the ones it knows so they can be updated.
+pub async fn track_jars(mr: &Modrinth, dir: &Path, files: &[String]) -> Result<Vec<Record>> {
+    let mods = dir.join("mods");
+    let hashes: Vec<(String, String)> = files.iter().filter_map(|f| sha1_file(&mods.join(f)).map(|h| (f.clone(), h))).collect();
+    if hashes.is_empty() {
+        return Ok(vec![]);
+    }
+    let found = mr.by_hashes(&hashes.iter().map(|(_, h)| h.clone()).collect::<Vec<_>>()).await?;
+    let mut records = load(dir);
+    let mut added = vec![];
+    for (file, hash) in hashes {
+        let Some(v) = found.get(&hash) else { continue };
+        if records.iter().any(|r| r.project_id == v.project_id) {
+            continue;
+        }
+        let title = mr.project(&v.project_id).await.map(|p| p.title).unwrap_or_else(|_| file.clone());
+        let rec = Record { project_id: v.project_id.clone(), version_id: v.id.clone(), title, version_number: v.version_number.clone(), file, kind: Kind::Mod };
+        records.push(rec.clone());
+        added.push(rec);
+    }
+    save(dir, &records)?;
+    Ok(added)
+}
+
+/// A mod that has a newer version for this pack.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Update {
+    pub project_id: String,
+    pub title: String,
+    pub from: String,
+    pub to: String,
+    pub version_id: String,
+    pub version_type: String,
+}
+
+pub async fn check_updates(mr: &Modrinth, inst: &Instance, dir: &Path) -> Result<Vec<Update>> {
+    let tracked: Vec<(Record, String)> = load(dir).into_iter().filter(|r| r.kind == Kind::Mod).filter_map(|r| on_disk(dir, &r).and_then(|(p, _)| sha1_file(&p)).map(|h| (r, h))).collect();
+    if tracked.is_empty() || inst.loader == "vanilla" {
+        return Ok(vec![]);
+    }
+    let found = mr.latest_for_hashes(&tracked.iter().map(|(_, h)| h.clone()).collect::<Vec<_>>(), &inst.loader, &inst.mc_version).await?;
+    Ok(tracked
+        .into_iter()
+        .filter_map(|(r, h)| {
+            let v = found.get(&h)?;
+            (v.id != r.version_id).then(|| Update { project_id: r.project_id, title: r.title, from: r.version_number, to: v.version_number.clone(), version_id: v.id.clone(), version_type: v.version_type.clone() })
+        })
+        .collect())
+}
+
+/// Install one exact version of a project, replacing whatever version of it the pack has. Used for updates and for picking an older version.
+pub async fn install_version(mr: &Modrinth, http: &reqwest::Client, inst: &Instance, dir: &Path, version_id: &str) -> Result<Record> {
+    let ver = mr.version(version_id).await?;
+    let info = mr.project(&ver.project_id).await?;
+    let kind = match info.project_type.as_str() {
+        "resourcepack" => Kind::ResourcePack,
+        "shader" => Kind::ShaderPack,
+        _ => Kind::Mod,
+    };
+    let file = ver.primary_file().ok_or_else(|| Error::Other(format!("{} has no downloadable file", info.title)))?;
+    let name = file.filename.replace(['/', '\\', ':'], "_");
+    download::fetch(http, &File { url: file.url.clone(), path: dir.join(kind.dir()).join(&name), sha1: file.hashes.get("sha1").cloned(), size: None }).await?;
+
+    let mut records = load(dir);
+    for old in records.iter().filter(|r| r.project_id == info.id) {
+        if let Some((p, _)) = on_disk(dir, old) {
+            if p != dir.join(kind.dir()).join(&name) {
+                let _ = fs::remove_file(p);
+            }
+        }
+    }
+    records.retain(|r| r.project_id != info.id);
+    let rec = Record { project_id: info.id, version_id: ver.id.clone(), title: info.title, version_number: ver.version_number.clone(), file: name, kind };
+    records.push(rec.clone());
+    save(dir, &records)?;
+
+    // Anything the new version requires that the pack lacks. A failure here shows up in the health check, so it does not undo the update.
+    let have: HashSet<String> = installed_ids(dir).into_iter().collect();
+    for d in required_deps(&ver, &have) {
+        if let Some(p) = d.project_id {
+            let _ = install_project(mr, http, inst, dir, &p, Kind::Mod).await;
+        }
+    }
+    Ok(rec)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -126,6 +226,7 @@ mod tests {
                 .iter()
                 .map(|(p, t)| Dependency { version_id: None, project_id: Some((*p).into()), dependency_type: (*t).into() })
                 .collect(),
+            ..Default::default()
         }
     }
 

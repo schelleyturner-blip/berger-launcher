@@ -10,6 +10,8 @@ pub enum Kind {
     ResourcePack,
     ShaderPack,
     World,
+    /// Goes inside a world, so it is never listed by itself.
+    DataPack,
 }
 
 impl Kind {
@@ -19,7 +21,7 @@ impl Kind {
             Kind::Mod => "mods",
             Kind::ResourcePack => "resourcepacks",
             Kind::ShaderPack => "shaderpacks",
-            Kind::World => "saves",
+            Kind::World | Kind::DataPack => "saves",
         }
     }
     /// Modrinth's name for this kind of project.
@@ -28,7 +30,7 @@ impl Kind {
             Kind::Mod => Some("mod"),
             Kind::ResourcePack => Some("resourcepack"),
             Kind::ShaderPack => Some("shader"),
-            Kind::World => None,
+            Kind::World | Kind::DataPack => None,
         }
     }
 }
@@ -48,14 +50,14 @@ fn dir_at(n: &str, dir: &str) -> bool {
 pub fn classify_names(names: &[String]) -> Result<Kind> {
     let any = |f: &dyn Fn(&str) -> bool| names.iter().any(|n| f(n));
     if any(&|n| file_at(n, "level.dat")) {
-        return Err(Error::Other("That looks like a world. Drop the unzipped world folder instead.".into()));
+        return Ok(Kind::World);
     }
     if any(&|n| dir_at(n, "shaders")) {
         return Ok(Kind::ShaderPack);
     }
     if any(&|n| file_at(n, "pack.mcmeta")) {
         if any(&|n| dir_at(n, "data")) && !any(&|n| dir_at(n, "assets")) {
-            return Err(Error::Other("That is a data pack. Data packs go inside a world, so it was not added.".into()));
+            return Ok(Kind::DataPack);
         }
         return Ok(Kind::ResourcePack);
     }
@@ -79,7 +81,7 @@ pub fn classify(path: &Path) -> Result<Kind> {
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
     match ext.as_str() {
         "jar" => Ok(Kind::Mod),
-        "mrpack" => Err(Error::Other("Modpack files (.mrpack) cannot be imported yet.".into())),
+        "mrpack" => Err(Error::Other("That is a modpack. Use Import pack on the Home screen.".into())),
         "zip" => {
             let zip = zip::ZipArchive::new(fs::File::open(path)?).map_err(|e| Error::Other(format!("Could not read that zip: {e}")))?;
             let names: Vec<String> = zip.file_names().map(str::to_owned).collect();
@@ -114,19 +116,68 @@ fn copy_dir(from: &Path, to: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Unpack a zip into `dest`. If everything sits inside one folder, that folder is dropped.
+fn extract_zip(src: &Path, dest: &Path) -> Result<()> {
+    let mut zip = zip::ZipArchive::new(fs::File::open(src)?).map_err(|e| Error::Other(format!("Could not read that zip: {e}")))?;
+    let tops: std::collections::HashSet<String> = zip.file_names().filter_map(|n| n.split('/').next().map(str::to_owned)).collect();
+    let wrapped = tops.len() == 1 && !zip.file_names().any(|n| n == "level.dat" || n == "pack.mcmeta");
+    for i in 0..zip.len() {
+        let mut e = zip.by_index(i).map_err(|e| Error::Other(e.to_string()))?;
+        let Some(rel) = e.enclosed_name() else { continue };
+        let rel: PathBuf = if wrapped { rel.components().skip(1).collect() } else { rel };
+        let Some(rel) = crate::clean_rel(&rel) else { continue };
+        if rel.as_os_str().is_empty() {
+            continue;
+        }
+        let out = dest.join(rel);
+        if e.is_dir() {
+            fs::create_dir_all(&out)?;
+        } else {
+            if let Some(d) = out.parent() {
+                fs::create_dir_all(d)?;
+            }
+            std::io::copy(&mut e, &mut fs::File::create(out)?)?;
+        }
+    }
+    Ok(())
+}
+
+/// The world a data pack should go into: the one played most recently.
+fn newest_world(inst_dir: &Path) -> Result<PathBuf> {
+    let mut worlds: Vec<_> = fs::read_dir(inst_dir.join("saves")).into_iter().flatten().flatten().filter(|e| e.path().join("level.dat").is_file()).collect();
+    worlds.sort_by_key(|e| std::cmp::Reverse(e.metadata().and_then(|m| m.modified()).ok()));
+    worlds.first().map(|e| e.path()).ok_or_else(|| Error::Other("Data packs live inside a world, and this pack has none yet. Add a world first.".into()))
+}
+
 /// Copy one dropped file or folder into the right place in the pack.
 pub fn add(inst_dir: &Path, src: &Path) -> Result<(Kind, String)> {
     let kind = classify(src)?;
     let name = src.file_name().ok_or_else(|| Error::Other("That path has no name".into()))?.to_string_lossy().into_owned();
-    let dir = inst_dir.join(kind.dir());
+    let is_zip = !src.is_dir() && src.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip"));
+    let dir = match kind {
+        Kind::DataPack => newest_world(inst_dir)?.join("datapacks"),
+        k => inst_dir.join(k.dir()),
+    };
     fs::create_dir_all(&dir)?;
-    let dest = unique(&dir, &name);
-    if src.is_dir() {
-        copy_dir(src, &dest)?;
+    let (dest, shown) = if kind == Kind::World && is_zip {
+        // A zipped world becomes a folder named after the zip.
+        let stem = Path::new(&name).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or(name.clone());
+        let dest = unique(&dir, &stem);
+        extract_zip(src, &dest)?;
+        let shown = dest.file_name().unwrap().to_string_lossy().into_owned();
+        (dest, shown)
     } else {
-        fs::copy(src, &dest)?;
-    }
-    Ok((kind, dest.file_name().unwrap().to_string_lossy().into_owned()))
+        let dest = unique(&dir, &name);
+        if src.is_dir() {
+            copy_dir(src, &dest)?;
+        } else {
+            fs::copy(src, &dest)?;
+        }
+        let shown = dest.file_name().unwrap().to_string_lossy().into_owned();
+        (dest, shown)
+    };
+    let _ = dest;
+    Ok((kind, shown))
 }
 
 /// The result for one dropped item, for the UI to show.
@@ -165,6 +216,7 @@ fn wanted(kind: Kind, name: &str, is_dir: bool) -> bool {
         Kind::Mod => !is_dir && base.ends_with(".jar"),
         Kind::ResourcePack | Kind::ShaderPack => is_dir || base.ends_with(".zip"),
         Kind::World => is_dir,
+        Kind::DataPack => false,
     }
 }
 
@@ -244,8 +296,9 @@ mod tests {
         assert_eq!(classify_names(&names(&["BSL_v8/shaders/a.fsh"])).unwrap(), Kind::ShaderPack);
         assert_eq!(classify_names(&names(&["pack.mcmeta", "assets/minecraft/x.png"])).unwrap(), Kind::ResourcePack);
         assert_eq!(classify_names(&names(&["Pack/pack.mcmeta", "Pack/assets/x"])).unwrap(), Kind::ResourcePack);
-        assert!(classify_names(&names(&["pack.mcmeta", "data/x/y.json"])).unwrap_err().to_string().contains("data pack"));
-        assert!(classify_names(&names(&["level.dat", "region/r.0.0.mca"])).unwrap_err().to_string().contains("world"));
+        assert_eq!(classify_names(&names(&["pack.mcmeta", "data/x/y.json"])).unwrap(), Kind::DataPack);
+        assert_eq!(classify_names(&names(&["level.dat", "region/r.0.0.mca"])).unwrap(), Kind::World);
+        assert_eq!(classify_names(&names(&["My World/level.dat", "My World/region/r.0.0.mca"])).unwrap(), Kind::World);
         assert!(classify_names(&names(&["readme.txt"])).is_err());
     }
 
@@ -280,6 +333,39 @@ mod tests {
         assert_eq!(r[1].name, "sodium (2).jar");
         assert!(inst.join("mods/sodium (2).jar").is_file());
         assert!(inst.join("shaderpacks/shader.zip").is_file());
+        let _ = fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn zipped_worlds_and_data_packs_land_in_the_right_place() {
+        let d = tmp("world");
+        let inst = d.join("pack");
+        make_zip(&d.join("Cool World.zip"), &["Cool World/level.dat", "Cool World/region/r.0.0.mca"]);
+        make_zip(&d.join("flat.zip"), &["level.dat", "data/x"]);
+        make_zip(&d.join("magic.zip"), &["pack.mcmeta", "data/magic/f.json"]);
+        // No world yet: the data pack is refused with a clear reason.
+        assert!(add(&inst, &d.join("magic.zip")).unwrap_err().to_string().contains("world"));
+        let r = add_many(&inst, &[d.join("Cool World.zip"), d.join("flat.zip")]);
+        assert!(r.iter().all(|a| a.ok), "{r:?}");
+        assert!(inst.join("saves/Cool World/level.dat").is_file());
+        assert!(inst.join("saves/Cool World/region/r.0.0.mca").is_file());
+        assert!(inst.join("saves/flat/level.dat").is_file());
+        let (kind, _) = add(&inst, &d.join("magic.zip")).unwrap();
+        assert_eq!(kind, Kind::DataPack);
+        assert!(["Cool World", "flat"].iter().any(|w| inst.join("saves").join(w).join("datapacks/magic.zip").is_file()));
+        assert!(list(&inst, Kind::World).unwrap().len() == 2);
+        let _ = fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn zip_tricks_cannot_write_outside_the_world_folder() {
+        let d = tmp("zipslip");
+        make_zip(&d.join("w.zip"), &["W/level.dat", "W/../../evil.txt", "W/a/../b.txt"]);
+        let inst = d.join("pack");
+        add(&inst, &d.join("w.zip")).unwrap();
+        assert!(!d.join("evil.txt").exists() && !inst.join("evil.txt").exists());
+        assert!(!inst.join("saves/b.txt").exists());
+        assert!(inst.join("saves/w/level.dat").exists());
         let _ = fs::remove_dir_all(d);
     }
 

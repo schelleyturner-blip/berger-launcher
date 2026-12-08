@@ -31,6 +31,16 @@ pub struct Settings {
     pub env: String,
     // Launcher
     pub check_updates: bool,
+    /// This launcher's own Azure app id, from your app registration. Sign-in needs it.
+    pub client_id: String,
+    /// Offer snapshots and pre-releases when making a pack.
+    pub show_snapshots: bool,
+    /// Hide CurseForge results once they exist.
+    pub hide_curseforge: bool,
+    /// Opt in to crash reports. Nothing is sent yet; this only records the choice.
+    pub crash_reports: bool,
+    /// How many automatic backups to keep per pack.
+    pub max_backups: u32,
 }
 
 impl Default for Settings {
@@ -52,6 +62,11 @@ impl Default for Settings {
             post_exit: String::new(),
             env: String::new(),
             check_updates: true,
+            client_id: String::new(),
+            show_snapshots: false,
+            hide_curseforge: false,
+            crash_reports: false,
+            max_backups: 10,
         }
     }
 }

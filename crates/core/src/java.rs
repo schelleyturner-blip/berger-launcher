@@ -66,6 +66,12 @@ pub fn plan(manifest: &Value, dest: &Path) -> Vec<Entry> {
         .collect()
 }
 
+/// The runtime for `component` if it is already on disk. Works offline, so launching needs no internet.
+pub fn installed(dirs: &Dirs, component: &str) -> Option<PathBuf> {
+    let dest = dirs.java().join(component);
+    (dest.join(".berger-ok").exists() && java_exe(&dest).exists()).then(|| java_exe(&dest))
+}
+
 /// Make sure the runtime for `component` (like "java-runtime-delta") is installed. Returns the java executable.
 pub async fn ensure_runtime(http: &reqwest::Client, dirs: &Dirs, component: &str, parallel: usize, report: &Report) -> Result<PathBuf> {
     let dest = dirs.java().join(component);

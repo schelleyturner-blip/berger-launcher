@@ -2,7 +2,7 @@
 const inTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
 
 const defaults = {
-  accent: 'graphite', theme: 'light', ping_servers: true, memory_mb: 4096, jvm_preset: 'default', jvm_args: '', java_path: null, max_downloads: 8,
+  accent: 'graphite', theme: 'dark', ping_servers: true, memory_mb: 4096, jvm_preset: 'default', jvm_args: '', java_path: null, max_downloads: 8,
   width: 1280, height: 720, fullscreen: false, after_launch: 'keep', show_console: false,
   pre_launch: '', wrapper: '', post_exit: '', env: '', check_updates: true,
   client_id: '', show_snapshots: false, hide_curseforge: false, crash_reports: false, max_backups: 10, notify_mods: true
@@ -38,7 +38,7 @@ const mock = {
   toggle_content: ({ name }) => name + '.disabled', remove_content: () => null,
   add_files: ({ paths }) => paths.map((p) => ({ name: p, kind: 'mod', ok: true, message: '' })),
   open_folder: () => null,
-  get_settings: () => ({ ...defaults, theme: (typeof localStorage !== 'undefined' && localStorage.getItem('berger-theme')) || 'light' }), save_settings: () => null, save_overrides: () => null,
+  get_settings: () => ({ ...defaults, theme: (typeof localStorage !== 'undefined' && localStorage.getItem('berger-theme')) || 'dark' }), save_settings: () => null, save_overrides: () => null,
   system_info: () => ({ total_memory_mb: 16384, data_dir: 'C:\\Users\\you\\AppData\\Roaming\\berger-launcher', os: 'windows' }),
   recommended_memory: () => 6144,
   installed_records: () => [{ project_id: 'a', version_id: 'v1', title: 'Sodium', version_number: '0.6.1', file: 'sodium-fabric-0.6.1.jar', kind: 'mod' }, { project_id: 'l', version_id: 'v2', title: 'Lithium', version_number: '0.14.3', file: 'lithium-fabric-0.14.3.jar', kind: 'mod' }],

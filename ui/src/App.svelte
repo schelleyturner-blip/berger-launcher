@@ -89,7 +89,7 @@
   watchGames()
   loadAccounts()
   call('get_settings').then((s) => {
-    prefs.theme = s.theme ?? 'light'
+    prefs.theme = s.theme ?? 'dark'
     prefs.accent = s.accent
     applyTheme(prefs.theme)
     applyAccent(s.accent)

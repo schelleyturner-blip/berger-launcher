@@ -1,4 +1,5 @@
 <script>
+  import { untrack } from 'svelte'
   import { call, loaderLabel } from './lib.js'
   import { say, setBar } from './store.svelte.js'
 
@@ -52,7 +53,8 @@
     have = pack ? await call('installed_projects', { id: pack.id }).catch(() => []) : []
   }
   // Changing the type, filter or sort starts again from page one. Typing waits 300ms so Modrinth is not hit on every key.
-  $effect(() => { type; match; sort; page = 0; search(); refreshHave() })
+  // search() reads `page`, so it runs untracked. Otherwise every page change would trigger this and jump back to page one.
+  $effect(() => { type; match; sort; untrack(() => { page = 0; search(); refreshHave() }) })
   function typed() { clearTimeout(timer); timer = setTimeout(() => { page = 0; search() }, 300) }
   function goto(n) { page = Math.max(0, Math.min(pages - 1, n)); search(); top?.scrollIntoView({ block: 'start' }) }
   $effect(() => { setBar('browse', {}) })

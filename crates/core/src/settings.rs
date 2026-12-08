@@ -9,7 +9,7 @@ pub struct Settings {
     // Appearance
     /// A preset name like "graphite", or a custom "#rrggbb" color.
     pub accent: String,
-    /// "light" (Paper), "dark" (Charcoal) or "system".
+    /// "dark" (Charcoal, the default), "light" (Paper) or "system".
     pub theme: String,
     /// Ping the servers in a pack's server list while previewing an upgrade.
     pub ping_servers: bool,
@@ -54,7 +54,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             accent: "graphite".into(),
-            theme: "light".into(),
+            theme: "dark".into(),
             ping_servers: true,
             memory_mb: 4096,
             jvm_preset: "default".into(),
@@ -147,7 +147,11 @@ pub struct Store {
 
 impl Store {
     pub fn open(path: PathBuf) -> Self {
-        let cur = fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let mut cur: Settings = fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        // The teal that older versions used as the default is now the Graphite preset.
+        if cur.accent == "#5eead4" {
+            cur.accent = "graphite".into();
+        }
         Self { path, cur: Mutex::new(cur) }
     }
     pub fn get(&self) -> Settings {
@@ -213,6 +217,20 @@ mod tests {
     fn old_files_missing_new_fields_still_load() {
         let s: Settings = serde_json::from_str(r##"{"accent":"#fff"}"##).unwrap();
         assert_eq!(s.memory_mb, 4096);
+        assert_eq!(s.theme, "dark");
+    }
+
+    #[test]
+    fn old_default_accent_becomes_graphite() {
+        let dir = std::env::temp_dir().join(format!("berger-set2-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        fs::write(&path, r##"{"accent":"#5eead4"}"##).unwrap();
+        assert_eq!(Store::open(path.clone()).get().accent, "graphite");
+        fs::write(&path, r##"{"accent":"#f87171"}"##).unwrap();
+        assert_eq!(Store::open(path).get().accent, "#f87171");
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]

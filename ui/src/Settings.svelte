@@ -6,7 +6,7 @@
   import Jvm from './Jvm.svelte'
   import JavaPick from './JavaPick.svelte'
 
-  const sections = ['Appearance', 'Performance', 'Your computer', 'Game window', 'Launch hooks', 'Notifications', 'Launcher']
+  const sections = ['Appearance', 'Performance', 'Your computer', 'Game window', 'Launch hooks', 'Jar Audit', 'Notifications', 'Launcher']
   let section = $state('Appearance')
   $effect(() => { setBar('settings', {}) })
 
@@ -171,6 +171,20 @@
         <input class="in wide" value={cfg.post_exit} oninput={(e) => set({ post_exit: e.currentTarget.value })} aria-label="After exit command" /></div>
       <div class="field col"><div><div class="name">Environment variables</div><div class="hint">One per line, like KEY=value.</div></div>
         <textarea class="in" value={cfg.env} oninput={(e) => set({ env: e.currentTarget.value })} aria-label="Environment variables"></textarea></div>
+    </div>
+    {/if}
+
+    {#if section === 'Jar Audit'}
+    <div class="card sec">
+      <h2>Jar Audit</h2>
+      <div class="field">
+        <div><div class="name">Work offline</div><div class="hint">Jar Audit makes no network calls. It uses the saved answers and the local scan only. With this off, Berger sends file hashes (never the files themselves) to Modrinth to find out what each mod is.</div></div>
+        <Toggle on={cfg.audit_offline} label="Run Jar Audit offline" onchange={(v) => set({ audit_offline: v })} />
+      </div>
+      <div class="field">
+        <div><div class="name">Block launch when a mod is flagged</div><div class="hint">Off by default. A flagged mod only shows a notice above the pack. Turn this on if you want the game to refuse to start until you review or quarantine it. Flagged means the scan found patterns worth a look, not that a mod is malware.</div></div>
+        <Toggle on={cfg.block_flagged} label="Block launch when a mod is flagged" onchange={(v) => set({ block_flagged: v })} />
+      </div>
     </div>
     {/if}
 

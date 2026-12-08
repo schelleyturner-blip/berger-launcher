@@ -37,6 +37,10 @@ impl Dirs {
     pub fn settings_file(&self) -> PathBuf {
         self.root.join("settings.json")
     }
+    /// Jar Audit's cache of registry answers and scans.
+    pub fn audit_db(&self) -> PathBuf {
+        self.root.join("audit.db")
+    }
     /// `meta/versions/<id>/<id>.json`
     pub fn version_json(&self, id: &str) -> PathBuf {
         self.versions().join(id).join(format!("{id}.json"))

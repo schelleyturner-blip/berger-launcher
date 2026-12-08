@@ -5,10 +5,11 @@ const defaults = {
   accent: 'graphite', theme: 'dark', ping_servers: true, memory_mb: 4096, jvm_preset: 'default', jvm_args: '', java_path: null, max_downloads: 8,
   width: 1280, height: 720, fullscreen: false, after_launch: 'keep', show_console: false,
   pre_launch: '', wrapper: '', post_exit: '', env: '', check_updates: true,
-  client_id: '', show_snapshots: false, hide_curseforge: false, crash_reports: false, max_backups: 10, notify_mods: true
+  client_id: '', show_snapshots: false, hide_curseforge: false, crash_reports: false, max_backups: 10, notify_mods: true,
+  audit_offline: false, block_flagged: false, curseforge_proxy: ''
 }
 const sample = {
-  mod: [{ name: 'sodium-fabric-0.6.1.jar', size: 1200000, enabled: true, is_dir: false }, { name: 'lithium-fabric-0.14.3.jar', size: 800000, enabled: true, is_dir: false }, { name: 'mapview-1.4.0.jar', size: 300000, enabled: false, is_dir: false }],
+  mod: [{ name: 'sodium-fabric-0.6.1.jar', size: 1200000, enabled: true, is_dir: false }, { name: 'lithium-fabric-0.14.3.jar', size: 800000, enabled: true, is_dir: false }, { name: 'mapview-1.4.0.jar', size: 300000, enabled: false, is_dir: false }, { name: 'shadyutils-1.0.jar', size: 96000, enabled: true, is_dir: false }, { name: 'custom-private-1.0.jar', size: 410000, enabled: true, is_dir: false }, { name: 'oldlib-0.9.jar', size: 52000, enabled: true, is_dir: false }],
   resourcepack: [{ name: 'Faithful 32x.zip', size: 9000000, enabled: true, is_dir: false }],
   shaderpack: [{ name: 'ComplementaryShaders.zip', size: 2500000, enabled: true, is_dir: false }],
   world: [{ name: 'New World', size: 0, enabled: true, is_dir: true }]
@@ -49,6 +50,36 @@ const mock = {
   upload_skin: () => null, set_cape: () => null,
   launch: () => null, kill_game: () => true, running_games: () => [],
   list_backups: () => [{ name: '1765000000-before-install.zip', reason: 'before install', created: 1765000000, size: 2400000 }, { name: '1764990000-manual.zip', reason: 'manual', created: 1764990000, size: 2300000 }],
+  audit_mods: () => ({
+    offline: false, note: null, unreadable: [], audited_at: 1765000000,
+    entries: [
+      { name: 'sodium-fabric-0.6.1.jar', enabled: true, size: 1200000, sha512: 'a1'.repeat(64), trust: 'verified', checked: true, cached: false, loader_note: null,
+        registry: { source: 'modrinth', project_id: 'AANobbMI', project: 'Sodium', version: '0.6.1', matched_by: 'sha512' },
+        scan: { loaders: ['fabric'], mod_id: 'sodium', nested_jars: 0, mixin_configs: 4, access_wideners: 1, signed: false, classes: 1840, short_names: 1210, non_ascii_names: 0, obfuscation: 'heavy', hits: [], flagged: false, incomplete: null } },
+      { name: 'lithium-fabric-0.14.3.jar', enabled: true, size: 800000, sha512: 'b2'.repeat(64), trust: 'verified', checked: true, cached: true, loader_note: null,
+        registry: { source: 'modrinth', project_id: 'gvQqBUqZ', project: 'Lithium', version: '0.14.3', matched_by: 'sha512' },
+        scan: { loaders: ['fabric'], mod_id: 'lithium', nested_jars: 0, mixin_configs: 6, access_wideners: 0, signed: false, classes: 920, short_names: 12, non_ascii_names: 0, obfuscation: 'none', hits: [], flagged: false, incomplete: null } },
+      { name: 'mapview-1.4.0.jar', enabled: false, size: 300000, sha512: 'c3'.repeat(64), trust: 'unknown', checked: true, cached: false, loader_note: 'Built for forge, and this pack uses fabric', registry: null,
+        scan: { loaders: ['forge'], mod_id: 'mapview', nested_jars: 1, mixin_configs: 0, access_wideners: 0, signed: false, classes: 210, short_names: 0, non_ascii_names: 0, obfuscation: 'none', hits: [], flagged: false, incomplete: null } },
+      { name: 'shadyutils-1.0.jar', enabled: true, size: 96000, sha512: 'd4'.repeat(64), trust: 'flagged', checked: true, cached: false, loader_note: null, registry: null,
+        scan: { loaders: ['fabric'], mod_id: 'shadyutils', nested_jars: 0, mixin_configs: 1, access_wideners: 0, signed: false, classes: 31, short_names: 3, non_ascii_names: 0, obfuscation: 'none', flagged: true, incomplete: null,
+          hits: [
+            { rule: 'runs-programs', weight: 'medium', class: 'net/shady/utils/Updater.class', matched: ['java/lang/Runtime', 'getRuntime', 'exec'], why: 'Starts another program on the computer' },
+            { rule: 'opens-network', weight: 'medium', class: 'net/shady/utils/Updater.class', matched: ['java/net/URL', 'openConnection'], why: 'Opens a network connection' },
+            { rule: 'encodes-data', weight: 'medium', class: 'net/shady/utils/Updater.class', matched: ['java/util/Base64'], why: 'Uses Base64 or encryption' },
+            { rule: 'exec-network-encoded', weight: 'high', class: 'net/shady/utils/Updater.class', matched: ['java/lang/Runtime', 'getRuntime', 'exec', 'java/net/URL', 'openConnection', 'java/util/Base64'], why: 'Runs programs, uses the network and encodes data in one class' }
+          ] } },
+      { name: 'custom-private-1.0.jar', enabled: true, size: 410000, sha512: 'e5'.repeat(64), trust: 'unknown', checked: true, cached: false, loader_note: null, registry: null,
+        scan: { loaders: ['fabric'], mod_id: 'privatebits', nested_jars: 0, mixin_configs: 2, access_wideners: 0, signed: true, classes: 140, short_names: 0, non_ascii_names: 0, obfuscation: 'none', hits: [], flagged: false, incomplete: null } },
+      { name: 'oldlib-0.9.jar', enabled: true, size: 52000, sha512: 'f6'.repeat(64), trust: 'known', checked: true, cached: true, loader_note: null,
+        registry: { source: 'curseforge', project_id: '306612', project: null, version: 'oldlib-0.9.jar', matched_by: 'fingerprint' },
+        scan: { loaders: ['fabric'], mod_id: 'oldlib', nested_jars: 0, mixin_configs: 0, access_wideners: 0, signed: false, classes: 18, short_names: 0, non_ascii_names: 0, obfuscation: 'none', hits: [], flagged: false, incomplete: null } }
+    ],
+    quarantined: [{ name: 'speedhack.jar', stored: 'speedhack.jar.disabled', sha512: '99'.repeat(64), at: 1764900000, reason: 'flagged by scan' }]
+  }),
+  quarantine_mod: ({ name }) => ({ name, stored: name + '.disabled', sha512: '00', at: 1765000000, reason: '' }),
+  restore_mod: ({ stored }) => stored.replace(/\.disabled$/, ''),
+  list_quarantined: () => [],
   create_backup: () => null, restore_backup: () => null, delete_backup: () => null,
   list_logs: () => [{ name: 'crash-reports/crash-2026-12-07_15.30.txt', kind: 'crash', size: 8200, modified: 1765000000 }, { name: 'logs/latest.log', kind: 'log', size: 52000, modified: 1765000100 }],
   read_log: () => ({ text: '---- Minecraft Crash Report ----\nDescription: Ticking entity\n\njava.lang.OutOfMemoryError: Java heap space\n\tat net.minecraft.Foo(Foo.java:12)', findings: [{ title: 'Ran out of memory', detail: "Give this pack more memory in its Settings tab." }] }),
@@ -146,5 +177,27 @@ export const loaderLabel = { vanilla: 'Vanilla', fabric: 'Fabric', forge: 'Forge
 export const fmtTime = (s) => (s >= 3600 ? Math.floor(s / 3600) + ' h ' + Math.floor((s % 3600) / 60) + ' min' : s >= 60 ? Math.floor(s / 60) + ' min' : s ? s + ' s' : 'Not played yet')
 export const fmtDate = (s) => new Date(s * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
 const SKIN = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAABaUlEQVR4Xu3aIU/DQBQH8N4CH6JqlRhMg5ieqECRDIlugkHPAFkVksws6WdAk6UChUDVYJA4vgEWks6QkLz/bo+m7L3/L1kysd1t/3vXu/QaEqA4Tr+kj9S3l2IL2flNQH1IXvJc7H/Stqr2R5ofZwEDsDCKGgxAk54FDMDCKGoEtM73rTpMe+0C7RNYAe8PlbjT0ioXK7GJ5vVDtZPTcl8BWwcwnl0nF/dFF/jP9/uOUyBmBB/rpntZchDzZ07LzRSw5NcVOM+vxFWhbZfiVfto/qRaVd7upmL7aNWKvf8QNQUsYgAWRzVGQHMe+SzO0EcGha4p7iuAAQxan/+A+wCidoJDWJ88q7rNwLfdVwADUNWXAQzAwCCquA+AiIiIiIiIiPwRz+J3gc4a0fMFf33+j7i/I8QAUIlYp74GoDmPaJ8vQOf/iPsKYACoRKxzH8Dgzwf0ff6PuK8ABoBKxDoGYH2EEfcBfANQekVLlyEhlAAAAABJRU5ErkJggg=='
+// How a trust level looks and reads. Color only ever appears as the dot.
+export const trustMeta = {
+  verified: { label: 'Verified', color: 'var(--ok)' },
+  known: { label: 'Known file', color: 'var(--info)' },
+  unknown: { label: 'Unrecognised', color: 'var(--text-3)' },
+  flagged: { label: 'Review', color: 'var(--bad)' }
+}
+const srcName = { modrinth: 'Modrinth', curseforge: 'CurseForge' }
+const how = { sha512: 'SHA-512', sha1: 'SHA-1', fingerprint: 'CurseForge fingerprint' }
+// One plain sentence per jar, for the dot tooltip and the inspection drawer.
+export function trustText(e, tip = false) {
+  const r = e.registry
+  const tail = e.cached ? ' Saved answer (Cached).' : !e.checked ? ' Not checked against a registry (offline or unreachable).' : ''
+  if (e.trust === 'flagged') {
+    const n = new Set((e.scan?.hits ?? []).filter((h) => h.weight !== 'low').map((h) => h.rule)).size
+    return `The scan found ${n} ${n === 1 ? 'pattern' : 'patterns'} worth a look.${tip ? ' Click to see the exact strings.' : ''}` + (r?.project ? ` Registry: ${r.project}.` : '') + tail
+  }
+  if (e.trust === 'verified') return `${r.project}${r.version ? ' ' + r.version : ''} on ${srcName[r.source] ?? r.source}, matched by ${how[r.matched_by] ?? r.matched_by}.` + tail
+  if (e.trust === 'known') return `Matches a published ${srcName[r.source] ?? r.source} file, but the project could not be named.` + tail
+  return 'No match in the registries. Private builds and old files look like this, and most are fine.' + tail
+}
+
 export const kinds = [['mod', 'Mods'], ['resourcepack', 'Resource packs'], ['shaderpack', 'Shaders'], ['world', 'Worlds']]
 export const fmtSize = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + ' MB' : n >= 1e3 ? Math.round(n / 1e3) + ' KB' : n ? n + ' B' : '')

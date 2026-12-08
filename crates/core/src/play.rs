@@ -83,6 +83,17 @@ impl Core {
             }
         };
         let pack_dir = self.instances.dir(id)?;
+        // Off unless the person turned it on in Settings. A flagged jar otherwise only shows a notice.
+        if settings.block_flagged {
+            let flagged = self.flagged_jars(id).await?;
+            if !flagged.is_empty() {
+                return Err(Error::Other(format!(
+                    "Jar Audit flagged {}: {}. Open Audit Mods to review or quarantine, or turn off launch blocking in Settings.",
+                    if flagged.len() == 1 { "1 mod".to_string() } else { format!("{} mods", flagged.len()) },
+                    flagged.join(", ")
+                )));
+            }
+        }
         let cmd = launch::build(&self.dirs, &inst, &pack_dir, &meta, &settings, &player, &java)?;
         run_hook(&settings.pre_launch, &pack_dir).await?;
 

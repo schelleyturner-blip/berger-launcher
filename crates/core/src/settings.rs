@@ -48,6 +48,13 @@ pub struct Settings {
     pub max_backups: u32,
     /// Tell me when mods in my packs have updates.
     pub notify_mods: bool,
+    // Jar Audit
+    /// When on, Jar Audit makes no network calls and answers from its local cache and scan only.
+    pub audit_offline: bool,
+    /// When on, a jar flagged by the scan stops the game from launching. Off by default: flagged only warns.
+    pub block_flagged: bool,
+    /// Address of a CurseForge lookup proxy. Empty means CurseForge is not asked.
+    pub curseforge_proxy: String,
 }
 
 impl Default for Settings {
@@ -77,6 +84,9 @@ impl Default for Settings {
             crash_reports: false,
             max_backups: 10,
             notify_mods: true,
+            audit_offline: false,
+            block_flagged: false,
+            curseforge_proxy: String::new(),
         }
     }
 }
@@ -218,6 +228,8 @@ mod tests {
         let s: Settings = serde_json::from_str(r##"{"accent":"#fff"}"##).unwrap();
         assert_eq!(s.memory_mb, 4096);
         assert_eq!(s.theme, "dark");
+        // Jar Audit starts out online, never blocking, with no CurseForge proxy.
+        assert!(!s.audit_offline && !s.block_flagged && s.curseforge_proxy.is_empty());
     }
 
     #[test]

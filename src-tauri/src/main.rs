@@ -424,6 +424,27 @@ fn list_backups(core: Shared, id: String) -> Res<Vec<Backup>> {
     core.backups(&id).map_err(s)
 }
 
+/// Jar Audit. Hashing and scanning run off the UI thread inside the core.
+#[tauri::command]
+async fn audit_mods(core: Shared<'_>, id: String, refresh: bool) -> Res<berger_core::audit::Report> {
+    core.audit(&id, refresh).await.map_err(s)
+}
+
+#[tauri::command]
+fn quarantine_mod(core: Shared, id: String, name: String, reason: String) -> Res<berger_core::audit::Quarantined> {
+    core.quarantine_mod(&id, &name, &reason).map_err(s)
+}
+
+#[tauri::command]
+fn restore_mod(core: Shared, id: String, stored: String) -> Res<String> {
+    core.restore_mod(&id, &stored).map_err(s)
+}
+
+#[tauri::command]
+fn list_quarantined(core: Shared, id: String) -> Res<Vec<berger_core::audit::Quarantined>> {
+    core.quarantined(&id).map_err(s)
+}
+
 #[tauri::command]
 fn create_backup(core: Shared, id: String) -> Res<Option<Backup>> {
     core.create_backup(&id).map_err(s)
@@ -558,6 +579,10 @@ fn main() {
         .manage(Arc::new(core))
         .invoke_handler(tauri::generate_handler![
             list_instances,
+            audit_mods,
+            quarantine_mod,
+            restore_mod,
+            list_quarantined,
             create_instance,
             install_game,
             set_favorite,

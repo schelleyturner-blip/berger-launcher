@@ -1,6 +1,7 @@
 //! Berger Launcher core. No UI code lives here, so it is easy to test.
 
 pub mod appupdate;
+pub mod audit;
 pub mod auth;
 pub mod backup;
 pub mod content;
@@ -576,6 +577,8 @@ mod tests {
         is_send(core.check_updates("x"));
         is_send(core.install_version("x", "v"));
         is_send(core.health("x"));
+        is_send(core.audit("x", false));
+        is_send(core.flagged_jars("x"));
         is_send(core.install_speed_pack("x"));
         is_send(core.finish_mrpack("x", Path::new("p"), &report));
         is_send(core.export_mrpack("x", Path::new("p")));

@@ -135,8 +135,25 @@ impl Modrinth {
 
     /// The version each jar hash belongs to, for jars Modrinth knows.
     pub async fn by_hashes(&self, hashes: &[String]) -> Result<HashMap<String, Version>> {
-        let body = serde_json::json!({"hashes": hashes, "algorithm": "sha1"});
+        self.version_files(hashes, "sha1").await
+    }
+
+    /// Same lookup with a choice of hash: "sha1" or "sha512". Jar Audit uses sha512 first.
+    pub async fn version_files(&self, hashes: &[String], algorithm: &str) -> Result<HashMap<String, Version>> {
+        if hashes.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let body = serde_json::json!({"hashes": hashes, "algorithm": algorithm});
         Ok(self.http.post(format!("{}/version_files", self.base)).json(&body).send().await?.error_for_status()?.json().await?)
+    }
+
+    /// Titles for several projects in one request.
+    pub async fn projects(&self, ids: &[String]) -> Result<Vec<ProjectInfo>> {
+        if ids.is_empty() {
+            return Ok(vec![]);
+        }
+        let list = serde_json::to_string(ids)?;
+        self.get("/projects", &[("ids", list)]).await
     }
 
     /// Search by type: "mod", "resourcepack", "shader" or "modpack". `loader` and `mc_version` are optional filters.
@@ -271,6 +288,16 @@ mod tests {
         let m = Modrinth::with_base(reqwest::Client::new(), url);
         let found = m.by_hashes(&["abc".into()]).await.unwrap();
         assert_eq!(found["abc"].project_id, "P");
+    }
+
+    #[tokio::test]
+    async fn looks_up_jars_by_sha512_and_skips_empty_requests() {
+        let (url, hits) = serve(r#"{"abc":{"id":"v1","project_id":"P","version_number":"1.0","version_type":"release","game_versions":[],"loaders":[],"files":[]}}"#).await;
+        let m = Modrinth::with_base(reqwest::Client::new(), url);
+        assert!(m.version_files(&[], "sha512").await.unwrap().is_empty());
+        assert!(m.projects(&[]).await.unwrap().is_empty());
+        assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 0);
+        assert_eq!(m.version_files(&["abc".into()], "sha512").await.unwrap()["abc"].project_id, "P");
     }
 
     #[tokio::test]

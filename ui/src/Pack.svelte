@@ -4,6 +4,8 @@
   import Cover from './Cover.svelte'
   import PackEdit from './PackEdit.svelte'
   import Toggle from './Toggle.svelte'
+  import TrustDot from './TrustDot.svelte'
+  import Audit from './Audit.svelte'
   import Memory from './Memory.svelte'
   import Jvm from './Jvm.svelte'
   import JavaPick from './JavaPick.svelte'
@@ -41,12 +43,38 @@
   const empty = { mod: 'No mods yet.', resourcepack: 'No resource packs yet.', shaderpack: 'No shader packs yet.', world: 'No worlds yet.' }
   const known = $derived(Object.fromEntries(records.map((r) => [r.file, r])))
 
+  // Jar Audit: the dots, the notice and the drawer all read from one report.
+  let report = $state(null)
+  let auditOpen = $state(false)
+  let auditBusy = $state(false)
+  let auditFocus = $state(null)
+  let auditRun = 0
+  const trust = $derived(Object.fromEntries((report?.entries ?? []).map((e) => [e.name, e])))
+  const toReview = $derived((report?.entries ?? []).filter((e) => e.trust === 'flagged' && e.enabled))
+
+  async function audit(refresh = false) {
+    const run = ++auditRun
+    auditBusy = true
+    try {
+      const r = await call('audit_mods', { id: pack.id, refresh })
+      if (run === auditRun) report = r
+    } catch (e) { if (run === auditRun) say(String(e), true) }
+    if (run === auditRun) auditBusy = false
+  }
+  function openAudit(focus) {
+    auditOpen = true
+    auditFocus = focus ? { ...focus } : null
+    if (!report) audit()
+  }
+
   async function load() {
     if (!content.includes(tab)) return
     try {
       items = await call('list_content', { id: pack.id, kind: tab })
       records = (await call('installed_records', { id: pack.id })) ?? []
     } catch (e) { say(String(e), true) }
+    // The audit follows the mods folder. It never blocks the list from showing.
+    if (tab === 'mod') audit()
   }
   $effect(() => { tab; load() })
 
@@ -141,7 +169,7 @@
   // Play is the one main action, so it lives in the top bar.
   $effect(() => {
     setBar('pack', {
-      utility: [{ label: 'Upgrade', run: () => onupgrade(pack) }, { label: 'Export', run: exportPack }],
+      utility: [{ label: 'Audit Mods', run: () => (auditOpen ? (auditOpen = false) : openAudit()) }, { label: 'Upgrade', run: () => onupgrade(pack) }, { label: 'Export', run: exportPack }],
       primary: running ? { label: 'Stop', run: () => call('kill_game', { id: pack.id }) } : { label: 'Play', disabled: !ready, run: () => play(pack, onaccount) }
     })
   })
@@ -185,6 +213,17 @@
     </div>
   {/if}
 
+  {#if toReview.length}
+    <div class="card status notice" role="status">
+      <span><i class="ndot"></i>{toReview.length} {toReview.length === 1 ? 'mod wants' : 'mods want'} review. The game will still start.</span>
+      <button class="link" onclick={() => openAudit({ chip: 'flagged' })}>Open audit</button>
+    </div>
+  {/if}
+
+  {#if auditOpen}
+    <Audit {pack} {report} busy={auditBusy} focus={auditFocus} onrun={audit} onclose={() => (auditOpen = false)} onchanged={load} />
+  {/if}
+
   <div class="tabs">
     {#each tabs as [k, label]}<button class:on={tab === k} onclick={() => (tab = k)}>{label}</button>{/each}
   </div>
@@ -202,6 +241,7 @@
           {@const r = known[it.name.replace(/\.disabled$/, '')]}
           {@const up = r && updates.find((u) => u.project_id === r.project_id)}
           <div class="card item" class:off={!it.enabled}>
+            {#if tab === 'mod'}<span class="dotslot">{#if trust[it.name]}<TrustDot entry={trust[it.name]} onclick={() => openAudit({ name: it.name })} />{/if}</span>{/if}
             <div style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
               {#if r}<b>{r.title}</b> <span class="muted">{r.version_number}</span>{:else}{it.name.replace(/\.disabled$/, '')}{/if}
               {#if up}<span class="chip accent" style="margin-left:8px">{up.to} available</span>{/if}
@@ -284,6 +324,9 @@
   .drop{border:1px dashed var(--line2);border-radius:6px;padding:36px;text-align:center;display:flex;flex-direction:column;gap:10px;align-items:center}
   .item{display:flex;align-items:center;gap:14px;padding:10px 14px}
   .item.off{opacity:.55}
+  .dotslot{width:20px;height:20px;flex-shrink:0;margin-right:-6px}
+  .notice:has(button){align-items:center}
+  .ndot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--bad);margin-right:10px}
   .btn.bad{border-color:var(--bad);color:var(--bad)}
   .tags{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px;align-items:center}
   .x{background:none;border:0;padding:0 0 0 4px;color:var(--mute);font-size:13px}

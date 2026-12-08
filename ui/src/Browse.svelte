@@ -1,7 +1,8 @@
 <script>
   import { untrack } from 'svelte'
-  import { call, loaderLabel } from './lib.js'
+  import { call, loaderLabel, fmtSize } from './lib.js'
   import { say, setBar } from './store.svelte.js'
+  import Confirm from './Confirm.svelte'
 
   let { pack = null, packs = [], onhome } = $props()
 
@@ -16,6 +17,7 @@
   let have = $state([])
   let busy = $state(false)
   let working = $state({})
+  let asking = $state(null) // { hit, plan } while the list of what will be installed is shown
   let error = $state('')
   let timer
   let seq = 0
@@ -59,7 +61,17 @@
   function goto(n) { page = Math.max(0, Math.min(pages - 1, n)); search(); top?.scrollIntoView({ block: 'start' }) }
   $effect(() => { setBar('browse', {}) })
 
+  // A mod that needs other mods shows the whole list first. One that needs nothing installs straight away.
   async function install(h) {
+    working[h.project_id] = true
+    try {
+      const plan = await call('plan_install', { id: pack.id, project: h.project_id, kind: type })
+      if (plan.length > 1) { asking = { hit: h, plan }; working[h.project_id] = false; return }
+    } catch (e) { say(String(e), true); working[h.project_id] = false; return }
+    await go(h)
+  }
+  async function go(h) {
+    asking = null
     working[h.project_id] = true
     try {
       const added = await call('install_project', { id: pack.id, project: h.project_id, kind: type })
@@ -133,6 +145,18 @@
   {/if}
 </section>
 
+{#if asking}
+  {@const need = asking.plan.filter((p) => p.dependency)}
+  <Confirm title="Install {asking.hit.title} and {need.length} required {need.length === 1 ? 'mod' : 'mods'}?" confirmLabel="Install {asking.plan.length}" oncancel={() => (asking = null)} onconfirm={() => go(asking.hit)}>
+    <p style="margin:0"><b>{asking.hit.title}</b> does not work without {need.length === 1 ? 'another mod' : 'other mods'}. All of them go into <b>{pack.name}</b>:</p>
+    <ul class="plain deps">
+      {#each asking.plan as p (p.project_id)}
+        <li><span>{p.title} <span class="muted tnum">{p.version_number}</span>{#if p.dependency} <span class="chip">Required</span>{/if}</span><span class="muted tnum">{fmtSize(p.size)}</span></li>
+      {/each}
+    </ul>
+  </Confirm>
+{/if}
+
 <style>
   .page.flush{padding-top:0;gap:0}
   .ttl{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;padding:20px 0 12px}
@@ -165,4 +189,5 @@
   .pn{display:flex;gap:4px}
   .pn .btn{min-width:28px;padding:0 8px}
   .empty{padding:24px;display:flex;flex-direction:column;align-items:flex-start;gap:12px}
+.deps{display:flex;flex-direction:column;list-style:none;padding:0}.deps li{display:flex;justify-content:space-between;gap:12px;padding:4px 0;border-bottom:1px solid var(--line-faint)}
 </style>

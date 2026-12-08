@@ -6,14 +6,22 @@
   let open = $state('')
   let text = $state('')
   let findings = $state([])
+  let hidden = $state(0)
+  let lineCount = $state(0)
+  let full = $state(false)
   const live = $derived(games.lines[pack.id] ?? [])
 
   async function load() { files = (await call('list_logs', { id: pack.id }).catch(() => [])) ?? [] }
   load()
-  async function view(f) {
+  async function view(f, all = false) {
     open = f.name
-    try { const r = await call('read_log', { id: pack.id, name: f.name }); text = r.text; findings = r.findings } catch (e) { say(String(e), true) }
+    full = all
+    try {
+      const r = await call('read_log', { id: pack.id, name: f.name, full: all })
+      text = r.text; findings = r.findings; hidden = r.hidden ?? 0; lineCount = r.lines ?? 0
+    } catch (e) { say(String(e), true) }
   }
+  const current = $derived(files.find((f) => f.name === open))
 </script>
 
 {#if games.running[pack.id] || live.length}
@@ -49,6 +57,12 @@
       </div>
     </div>
   {/if}
+  {#if hidden > 0 || full}
+    <div class="fold" role="status">
+      <span class="muted small tnum">{#if full}Showing every line ({lineCount.toLocaleString('en-US')}).{:else}{hidden.toLocaleString('en-US')} repeated lines are folded away, so the rest is easy to read.{/if}</span>
+      {#if current && (hidden > 0 || full)}<button class="btn" onclick={() => view(current, !full)}>{full ? 'Fold repeats' : 'Show every line'}</button>{/if}
+    </div>
+  {/if}
   <pre class="log">{text}</pre>
 {/if}
 
@@ -57,5 +71,7 @@
   .row.on{border-color:var(--accent)}
   .empty{padding:28px;text-align:center;color:var(--mute)}
   .log{margin:0;padding:12px;background:var(--bg-sidebar);border:1px solid var(--line);border-radius:6px;max-height:340px;overflow:auto;font:12px/1.5 'JetBrains Mono',ui-monospace,monospace;white-space:pre-wrap;word-break:break-all}
+  .fold{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+  .small{font-size:12px}
   .find{padding:14px 16px;display:flex;flex-direction:column;gap:8px;border-color:var(--line-strong)}
 </style>

@@ -40,6 +40,69 @@ pub fn read(pack: &Path, name: &str) -> Result<String> {
     Ok(String::from_utf8_lossy(&bytes[start..]).into_owned())
 }
 
+/// The log with runs of repeated lines folded into one, and how many lines that hid.
+#[derive(Debug, PartialEq)]
+pub struct Compacted {
+    pub text: String,
+    pub lines: usize,
+    pub hidden: usize,
+}
+
+/// A log line without its leading `[12:34:56]` time, so the same message at different moments counts as a repeat.
+fn body(line: &str) -> &str {
+    let b = line.as_bytes();
+    if b.len() > 10 && b[0] == b'[' && b[3] == b':' && b[6] == b':' && b[9] == b']' && b[1..9].iter().enumerate().all(|(i, c)| i == 2 || i == 5 || c.is_ascii_digit()) {
+        line[10..].trim_start()
+    } else {
+        line
+    }
+}
+
+/// Fold runs where the same one to four lines come round again and again. A game stuck in a loop can write hundreds of
+/// thousands of lines, which freezes a text view and buries the part that matters. The first copy is kept in full, and
+/// one note says how many more followed. Nothing else is touched, so it is safe to read as a log.
+pub fn compact(text: &str) -> Compacted {
+    const MIN_REPEATS: usize = 4;
+    let lines: Vec<&str> = text.lines().collect();
+    let keys: Vec<&str> = lines.iter().map(|l| body(l)).collect();
+    let mut out = String::with_capacity(text.len() / 2);
+    let (mut i, mut hidden) = (0, 0);
+    while i < lines.len() {
+        // The block length that covers the most lines wins, shortest first on a tie.
+        let mut best: Option<(usize, usize)> = None; // (block length, copies)
+        for l in 1..=4usize {
+            if i + l * MIN_REPEATS > lines.len() {
+                break;
+            }
+            let mut copies = 1;
+            while i + (copies + 1) * l <= lines.len() && keys[i..i + l] == keys[i + copies * l..i + (copies + 1) * l] {
+                copies += 1;
+            }
+            if copies >= MIN_REPEATS && best.is_none_or(|(bl, bc)| copies * l > bl * bc) {
+                best = Some((l, copies));
+            }
+        }
+        match best {
+            Some((l, copies)) => {
+                for line in &lines[i..i + l] {
+                    out.push_str(line);
+                    out.push('\n');
+                }
+                let more = (copies - 1) * l;
+                out.push_str(&format!("    ... the {} above came round {} more time{} ({} line{} hidden)\n", if l == 1 { "line".to_string() } else { format!("{l} lines") }, copies - 1, if copies == 2 { "" } else { "s" }, more, if more == 1 { "" } else { "s" }));
+                hidden += more;
+                i += copies * l;
+            }
+            None => {
+                out.push_str(lines[i]);
+                out.push('\n');
+                i += 1;
+            }
+        }
+    }
+    Compacted { text: out, lines: lines.len(), hidden }
+}
+
 #[derive(Debug, Serialize, PartialEq)]
 pub struct Finding {
     pub title: String,
@@ -97,6 +160,59 @@ pub fn explain(log: &str) -> Vec<Finding> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn repeated_lines_fold_and_everything_else_is_kept_in_order() {
+        let mut log = String::from("[10:00:00] [main/INFO]: Starting\n");
+        for i in 0..5000 {
+            log.push_str(&format!("[10:00:{:02}] [Render thread/WARN]: Failed to load texture\n", i % 60));
+        }
+        log.push_str("[10:01:40] [main/ERROR]: Ticking entity\njava.lang.NullPointerException\n\tat a.b(C.java:1)\n");
+        let c = compact(&log);
+        assert_eq!((c.lines, c.hidden), (5004, 4999));
+        let lines: Vec<&str> = c.text.lines().collect();
+        assert_eq!(lines.len(), 6, "{lines:?}");
+        assert_eq!(lines[0], "[10:00:00] [main/INFO]: Starting");
+        assert!(lines[1].ends_with("Failed to load texture") && lines[2].contains("came round 4999 more times (4999 lines hidden)"));
+        assert_eq!(lines[3..], ["[10:01:40] [main/ERROR]: Ticking entity", "java.lang.NullPointerException", "\tat a.b(C.java:1)"]);
+    }
+
+    #[test]
+    fn alternating_lines_fold_as_a_block_and_short_runs_are_left_alone() {
+        let mut log = String::new();
+        for i in 0..300 {
+            log.push_str(&format!("[01:00:{:02}] A happened\n[01:00:{:02}] B happened\n", i % 60, i % 60));
+        }
+        log.push_str("same\nsame\nsame\nother\n");
+        let c = compact(&log);
+        assert_eq!(c.hidden, 598);
+        assert!(c.text.contains("the 2 lines above came round 299 more times (598 lines hidden)"), "{}", c.text);
+        assert!(c.text.ends_with("same\nsame\nsame\nother\n"), "three in a row is not worth folding");
+        let plain = "a\nb\nc\nd\n";
+        assert_eq!(compact(plain), Compacted { text: plain.into(), lines: 4, hidden: 0 });
+        assert_eq!(compact("").hidden, 0);
+    }
+
+    #[test]
+    fn different_text_is_never_folded_even_when_it_looks_alike() {
+        let log: String = (0..50).map(|i| format!("[01:00:00] chunk {i} saved\n")).collect();
+        assert_eq!(compact(&log).hidden, 0);
+        // A stack trace repeating inside a bigger report is folded as a block, but only exact repeats.
+        let trace = "\tat a.B(C.java:1)\n\tat a.B(C.java:2)\n".repeat(6);
+        let c = compact(&trace);
+        assert_eq!(c.hidden, 10);
+        let odd = "x\nx\nx\ny\nx\nx\nx\n";
+        assert_eq!(compact(odd).hidden, 0);
+    }
+
+    #[test]
+    fn the_time_prefix_is_only_recognised_in_its_exact_shape() {
+        assert_eq!(body("[12:34:56] [main/INFO]: hi"), "[main/INFO]: hi");
+        assert_eq!(body("[1:34:56] hi"), "[1:34:56] hi");
+        assert_eq!(body("[ab:cd:ef] hi"), "[ab:cd:ef] hi");
+        assert_eq!(body("short"), "short");
+        assert_eq!(body("[12:34:56]"), "[12:34:56]");
+    }
 
     #[test]
     fn lists_reads_and_refuses_escapes() {

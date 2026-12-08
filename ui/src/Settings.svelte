@@ -2,6 +2,8 @@
   import { call, applyAccent, applyTheme, accents, themeModes } from './lib.js'
   import { say, checkUpdates, setBar, prefs } from './store.svelte.js'
   import Toggle from './Toggle.svelte'
+  import DataFolder from './DataFolder.svelte'
+  import Reset from './Reset.svelte'
   import Memory from './Memory.svelte'
   import Jvm from './Jvm.svelte'
   import JavaPick from './JavaPick.svelte'
@@ -11,12 +13,14 @@
   $effect(() => { setBar('settings', {}) })
 
   let cfg = $state(null)
+  let defaults = $state(null)
   let sys = $state({ total_memory_mb: 16384, data_dir: '', os: '' })
   let timer
   let renotify = false
 
   async function load() {
     cfg = await call('get_settings')
+    defaults = await call('default_settings').catch(() => null)
     sys = await call('system_info')
   }
   load()
@@ -59,13 +63,13 @@
     <div class="card sec">
       <h2>Appearance</h2>
       <div class="field">
-        <div><div class="name">Theme</div><div class="hint">Paper is the light theme and Charcoal is the dark one. System follows your computer.</div></div>
+        <div><div class="name">Theme<Reset label="theme" keys={['theme']} {cfg} {defaults} onreset={set} /></div><div class="hint">Paper is the light theme and Charcoal is the dark one. System follows your computer.</div></div>
         <div class="seg2" role="radiogroup" aria-label="Theme mode">
           {#each themeModes as [k, t]}<button role="radio" aria-checked={cfg.theme === k} class:on={cfg.theme === k} onclick={() => set({ theme: k })}>{t}</button>{/each}
         </div>
       </div>
       <div class="field col">
-        <div><div class="name">Accent</div><div class="hint">Shows on focus rings, selected items and progress bars. Buttons stay ink.</div></div>
+        <div><div class="name">Accent<Reset label="accent" keys={['accent']} {cfg} {defaults} onreset={set} /></div><div class="hint">Shows on focus rings, selected items and progress bars. Buttons stay ink.</div></div>
         <div class="swatches" role="radiogroup" aria-label="Accent color">
           {#each accents as [k, t]}
             <button class="sw" role="radio" aria-checked={cfg.accent === k} class:on={cfg.accent === k} data-accent={k} onclick={() => set({ accent: k })} title={t} aria-label={t}>
@@ -78,7 +82,7 @@
         </div>
       </div>
       <div class="field">
-        <div><div class="name">Ping servers during upgrade preview</div><div class="hint">The upgrade preview checks which of your saved servers answer, to say whether they match the new version. Only servers you saved are contacted.</div></div>
+        <div><div class="name">Ping servers during upgrade preview<Reset label="ping servers during upgrade preview" keys={['ping_servers']} {cfg} {defaults} onreset={set} /></div><div class="hint">The upgrade preview checks which of your saved servers answer, to say whether they match the new version. Only servers you saved are contacted.</div></div>
         <Toggle on={cfg.ping_servers} label="Ping servers during upgrade preview" onchange={(v) => set({ ping_servers: v })} />
       </div>
     </div>
@@ -88,19 +92,19 @@
     <div class="card sec">
       <h2>Performance</h2>
       <div class="field">
-        <div><div class="name">Memory</div><div class="hint">Default for every pack. A pack can use its own. Modded packs run well on 4 to 8 GB, and more than they need can make pauses longer.</div></div>
+        <div><div class="name">Memory<Reset label="memory" keys={['memory_mb']} {cfg} {defaults} onreset={set} /></div><div class="hint">Default for every pack. A pack can use its own. Modded packs run well on 4 to 8 GB, and more than they need can make pauses longer.</div></div>
         <Memory value={cfg.memory_mb} total={sys.total_memory_mb} onchange={(v) => set({ memory_mb: v })} />
       </div>
       <div class="field">
-        <div><div class="name">Java flags</div><div class="hint">How Java collects garbage. Affects stutter more than raw speed.</div></div>
+        <div><div class="name">Java flags<Reset label="java flags" keys={['jvm_preset', 'jvm_args']} {cfg} {defaults} onreset={set} /></div><div class="hint">How Java collects garbage. Affects stutter more than raw speed.</div></div>
         <Jvm preset={cfg.jvm_preset} args={cfg.jvm_args} onchange={(v) => set({ jvm_preset: v.preset, jvm_args: v.args })} />
       </div>
       <div class="field">
-        <div><div class="name">Java installation</div><div class="hint">Automatic downloads the Java that Mojang ships for each Minecraft version (Java 21 for 1.20.5 and newer).</div></div>
+        <div><div class="name">Java installation<Reset label="java installation" keys={['java_path']} {cfg} {defaults} onreset={set} /></div><div class="hint">Automatic downloads the Java that Mojang ships for each Minecraft version (Java 21 for 1.20.5 and newer).</div></div>
         <JavaPick value={cfg.java_path} onchange={(v) => set({ java_path: v })} />
       </div>
       <div class="field">
-        <div><div class="name">Downloads at once</div><div class="hint">Lower it if your connection struggles. 8 is a good balance.</div></div>
+        <div><div class="name">Downloads at once<Reset label="downloads at once" keys={['max_downloads']} {cfg} {defaults} onreset={set} /></div><div class="hint">Lower it if your connection struggles. 8 is a good balance.</div></div>
         <input class="in num" type="number" min="1" max="32" value={cfg.max_downloads} onchange={(e) => set({ max_downloads: +e.currentTarget.value })} aria-label="Downloads at once" />
       </div>
     </div>
@@ -137,24 +141,24 @@
     <div class="card sec">
       <h2>Game window</h2>
       <div class="field">
-        <div><div class="name">Window size</div><div class="hint">Size of the game window when it opens.</div></div>
+        <div><div class="name">Window size<Reset label="window size" keys={['width', 'height']} {cfg} {defaults} onreset={set} /></div><div class="hint">Size of the game window when it opens.</div></div>
         <div class="ctl">
           <input class="in num" type="number" value={cfg.width} onchange={(e) => set({ width: +e.currentTarget.value })} aria-label="Width" /> x
           <input class="in num" type="number" value={cfg.height} onchange={(e) => set({ height: +e.currentTarget.value })} aria-label="Height" />
         </div>
       </div>
       <div class="field">
-        <div class="name">Start fullscreen</div>
+        <div class="name">Start fullscreen<Reset label="start fullscreen" keys={['fullscreen']} {cfg} {defaults} onreset={set} /></div>
         <Toggle on={cfg.fullscreen} label="Start fullscreen" onchange={(v) => set({ fullscreen: v })} />
       </div>
       <div class="field">
-        <div><div class="name">After the game starts</div><div class="hint">What Berger does while you play.</div></div>
+        <div><div class="name">After the game starts<Reset label="after the game starts" keys={['after_launch']} {cfg} {defaults} onreset={set} /></div><div class="hint">What Berger does while you play.</div></div>
         <select class="in" value={cfg.after_launch} onchange={(e) => set({ after_launch: e.currentTarget.value })} aria-label="After the game starts">
           <option value="keep">Stay open</option><option value="minimize">Minimize</option><option value="close">Close</option>
         </select>
       </div>
       <div class="field">
-        <div><div class="name">Show game console</div><div class="hint">Open the game's log output in a window.</div></div>
+        <div><div class="name">Show game console<Reset label="show game console" keys={['show_console']} {cfg} {defaults} onreset={set} /></div><div class="hint">Open the game's log output in a window.</div></div>
         <Toggle on={cfg.show_console} label="Show game console" onchange={(v) => set({ show_console: v })} />
       </div>
     </div>
@@ -163,13 +167,13 @@
     {#if section === 'Launch hooks'}
     <div class="card sec">
       <h2>Launch hooks</h2>
-      <div class="field col"><div><div class="name">Before launch</div><div class="hint">Runs before the game starts.</div></div>
+      <div class="field col"><div><div class="name">Before launch<Reset label="before launch" keys={['pre_launch']} {cfg} {defaults} onreset={set} /></div><div class="hint">Runs before the game starts.</div></div>
         <input class="in wide" value={cfg.pre_launch} oninput={(e) => set({ pre_launch: e.currentTarget.value })} aria-label="Before launch command" /></div>
-      <div class="field col"><div><div class="name">Wrapper</div><div class="hint">A command the game start line is passed to, like a performance tool.</div></div>
+      <div class="field col"><div><div class="name">Wrapper<Reset label="wrapper" keys={['wrapper']} {cfg} {defaults} onreset={set} /></div><div class="hint">A command the game start line is passed to, like a performance tool.</div></div>
         <input class="in wide" value={cfg.wrapper} oninput={(e) => set({ wrapper: e.currentTarget.value })} aria-label="Wrapper command" /></div>
-      <div class="field col"><div><div class="name">After exit</div><div class="hint">Runs when the game closes.</div></div>
+      <div class="field col"><div><div class="name">After exit<Reset label="after exit" keys={['post_exit']} {cfg} {defaults} onreset={set} /></div><div class="hint">Runs when the game closes.</div></div>
         <input class="in wide" value={cfg.post_exit} oninput={(e) => set({ post_exit: e.currentTarget.value })} aria-label="After exit command" /></div>
-      <div class="field col"><div><div class="name">Environment variables</div><div class="hint">One per line, like KEY=value.</div></div>
+      <div class="field col"><div><div class="name">Environment variables<Reset label="environment variables" keys={['env']} {cfg} {defaults} onreset={set} /></div><div class="hint">One per line, like KEY=value.</div></div>
         <textarea class="in" value={cfg.env} oninput={(e) => set({ env: e.currentTarget.value })} aria-label="Environment variables"></textarea></div>
     </div>
     {/if}
@@ -178,11 +182,11 @@
     <div class="card sec">
       <h2>Jar Audit</h2>
       <div class="field">
-        <div><div class="name">Work offline</div><div class="hint">Jar Audit makes no network calls. It uses the saved answers and the local scan only. With this off, Berger sends file hashes (never the files themselves) to Modrinth to find out what each mod is.</div></div>
+        <div><div class="name">Work offline<Reset label="work offline" keys={['audit_offline']} {cfg} {defaults} onreset={set} /></div><div class="hint">Jar Audit makes no network calls. It uses the saved answers and the local scan only. With this off, Berger sends file hashes (never the files themselves) to Modrinth to find out what each mod is.</div></div>
         <Toggle on={cfg.audit_offline} label="Run Jar Audit offline" onchange={(v) => set({ audit_offline: v })} />
       </div>
       <div class="field">
-        <div><div class="name">Block launch when a mod is flagged</div><div class="hint">Off by default. A flagged mod only shows a notice above the pack. Turn this on if you want the game to refuse to start until you review or quarantine it. Flagged means the scan found patterns worth a look, not that a mod is malware.</div></div>
+        <div><div class="name">Block launch when a mod is flagged<Reset label="block launch when a mod is flagged" keys={['block_flagged']} {cfg} {defaults} onreset={set} /></div><div class="hint">Off by default. A flagged mod only shows a notice above the pack. Turn this on if you want the game to refuse to start until you review or quarantine it. Flagged means the scan found patterns worth a look, not that a mod is malware.</div></div>
         <Toggle on={cfg.block_flagged} label="Block launch when a mod is flagged" onchange={(v) => set({ block_flagged: v })} />
       </div>
     </div>
@@ -192,11 +196,11 @@
     <div class="card sec">
       <h2>Notifications</h2>
       <div class="field">
-        <div><div class="name">Mod updates</div><div class="hint">Tell me when mods in my packs have updates. Berger checks Modrinth when it starts, then every few hours. A pack can opt out in its own Settings tab.</div></div>
+        <div><div class="name">Mod updates<Reset label="mod updates" keys={['notify_mods']} {cfg} {defaults} onreset={set} /></div><div class="hint">Tell me when mods in my packs have updates. Berger checks Modrinth when it starts, then every few hours. A pack can opt out in its own Settings tab.</div></div>
         <Toggle on={cfg.notify_mods} label="Tell me about mod updates" onchange={(v) => set({ notify_mods: v })} />
       </div>
       <div class="field">
-        <div><div class="name">New Berger versions</div><div class="hint">Tell me when a newer Berger Launcher is released on GitHub. Nothing about you is sent.</div></div>
+        <div><div class="name">New Berger versions<Reset label="new berger versions" keys={['check_updates']} {cfg} {defaults} onreset={set} /></div><div class="hint">Tell me when a newer Berger Launcher is released on GitHub. Nothing about you is sent.</div></div>
         <Toggle on={cfg.check_updates} label="Tell me about new Berger versions" onchange={(v) => set({ check_updates: v })} />
       </div>
     </div>
@@ -205,28 +209,25 @@
     {#if section === 'Launcher'}
     <div class="card sec">
       <h2>Launcher</h2>
-      <div class="field">
-        <div><div class="name">Data folder</div><div class="hint mono">{sys.data_dir}</div></div>
-        <button class="btn" onclick={() => call('open_folder', {})}>Open folder</button>
-      </div>
+      <DataFolder current={sys.data_dir} />
       <div class="field">
         <div><div class="name">Microsoft app ID</div><div class="hint">Sign-in needs an app registered at Azure and approved by Mojang. Paste its Application (client) ID here. Berger never borrows another launcher's ID.</div></div>
         <input class="in" style="width:280px" placeholder="00000000-0000-0000-0000-000000000000" value={cfg.client_id} oninput={(e) => set({ client_id: e.currentTarget.value.trim() })} aria-label="Microsoft app ID" />
       </div>
       <div class="field">
-        <div><div class="name">Show snapshots</div><div class="hint">Adds snapshots and pre-releases to the version list when you make a pack.</div></div>
+        <div><div class="name">Show snapshots<Reset label="show snapshots" keys={['show_snapshots']} {cfg} {defaults} onreset={set} /></div><div class="hint">Adds snapshots and pre-releases to the version list when you make a pack.</div></div>
         <Toggle on={cfg.show_snapshots} label="Show snapshots" onchange={(v) => set({ show_snapshots: v })} />
       </div>
       <div class="field">
-        <div><div class="name">Hide CurseForge</div><div class="hint">CurseForge support is not in yet. When it is, this keeps Browse to Modrinth only.</div></div>
+        <div><div class="name">Hide CurseForge<Reset label="hide curseforge" keys={['hide_curseforge']} {cfg} {defaults} onreset={set} /></div><div class="hint">CurseForge support is not in yet. When it is, this keeps Browse to Modrinth only.</div></div>
         <Toggle on={cfg.hide_curseforge} label="Hide CurseForge" onchange={(v) => set({ hide_curseforge: v })} />
       </div>
       <div class="field">
-        <div><div class="name">Backups to keep</div><div class="hint">Per pack. Berger saves one before it changes your mods, and deletes the oldest past this number.</div></div>
+        <div><div class="name">Backups to keep<Reset label="backups to keep" keys={['max_backups']} {cfg} {defaults} onreset={set} /></div><div class="hint">Per pack. Berger saves one before it changes your mods, and deletes the oldest past this number.</div></div>
         <input class="in num" type="number" min="1" max="100" value={cfg.max_backups} onchange={(e) => set({ max_backups: Math.min(100, Math.max(1, Math.round(+e.currentTarget.value || 10))) })} aria-label="Backups to keep" />
       </div>
       <div class="field">
-        <div><div class="name">Send crash reports</div><div class="hint">Off by default. Nothing is sent yet, even when this is on. It only records your choice for when reports exist.</div></div>
+        <div><div class="name">Send crash reports<Reset label="send crash reports" keys={['crash_reports']} {cfg} {defaults} onreset={set} /></div><div class="hint">Off by default. Nothing is sent yet, even when this is on. It only records your choice for when reports exist.</div></div>
         <Toggle on={cfg.crash_reports} label="Send crash reports" onchange={(v) => set({ crash_reports: v })} />
       </div>
       <div class="field col">

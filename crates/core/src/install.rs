@@ -55,6 +55,62 @@ enum Target {
     Version(String),
 }
 
+/// One thing an install would add. Nothing is downloaded to work this out.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Planned {
+    pub project_id: String,
+    pub title: String,
+    pub version_number: String,
+    pub file: String,
+    pub size: u64,
+    /// False for the one the person asked for, true for everything it needs.
+    pub dependency: bool,
+}
+
+/// What `install_project` would add, in the same order, without downloading or writing anything.
+/// Empty when the pack already has it. This is what the confirmation list shows.
+pub async fn plan_project(mr: &Modrinth, inst: &Instance, inst_dir: &Path, project: &str, kind: Kind) -> Result<Vec<Planned>> {
+    if kind == Kind::Mod && inst.loader == "vanilla" {
+        return Err(Error::Other("Vanilla packs cannot use mods. Make a Fabric or Quilt pack.".into()));
+    }
+    let mut have: HashSet<String> = installed_ids(inst_dir).into_iter().collect();
+    let mut plan: Vec<Planned> = vec![];
+    let mut queue = VecDeque::from([Target::Project(project.to_owned(), kind)]);
+    while let Some(target) = queue.pop_front() {
+        let (info, ver) = match target {
+            Target::Project(p, k) => {
+                let info = mr.project(&p).await?;
+                if have.contains(&info.id) {
+                    continue;
+                }
+                let loader = (k == Kind::Mod).then_some(inst.loader.as_str());
+                let ver = pick_best(mr.versions(&info.id, loader, &inst.mc_version).await?)
+                    .ok_or_else(|| Error::Other(format!("{} has no version for {} {}", info.title, inst.loader, inst.mc_version)))?;
+                (info, ver)
+            }
+            Target::Version(v) => {
+                let ver = mr.version(&v).await?;
+                let info = mr.project(&ver.project_id).await?;
+                if have.contains(&info.id) {
+                    continue;
+                }
+                (info, ver)
+            }
+        };
+        let file = ver.primary_file().ok_or_else(|| Error::Other(format!("{} has no downloadable file", info.title)))?;
+        have.insert(info.id.clone());
+        plan.push(Planned { project_id: info.id, title: info.title, version_number: ver.version_number.clone(), file: file.filename.replace(['/', '\\', ':'], "_"), size: file.size, dependency: !plan.is_empty() });
+        for d in required_deps(&ver, &have) {
+            match (d.project_id, d.version_id) {
+                (Some(p), _) => queue.push_back(Target::Project(p, Kind::Mod)),
+                (None, Some(v)) => queue.push_back(Target::Version(v)),
+                _ => {}
+            }
+        }
+    }
+    Ok(plan)
+}
+
 /// Install a project and everything it requires. Returns what was newly added (empty if already there).
 pub async fn install_project(mr: &Modrinth, http: &reqwest::Client, inst: &Instance, inst_dir: &Path, project: &str, kind: Kind) -> Result<Vec<Record>> {
     if kind == Kind::Mod && inst.loader == "vanilla" {
@@ -269,5 +325,85 @@ mod tests {
         let inst: Instance = serde_json::from_str(r#"{"id":"v","name":"V","loader":"vanilla","mc_version":"1.21.1","created":1}"#).unwrap();
         let err = install_project(&mr, &http, &inst, Path::new("/nonexistent"), "sodium", Kind::Mod).await.unwrap_err();
         assert!(err.to_string().contains("Vanilla"));
+    }
+
+    fn routes_for(base: &str) -> Vec<(String, String)> {
+        let project = |id: &str, title: &str| (format!("/project/{id}"), format!(r#"{{"id":"{id}","title":"{title}","project_type":"mod"}}"#));
+        let version = |id: &str, num: &str, deps: &str, file: &str| {
+            format!(r#"[{{"id":"v-{id}","project_id":"{id}","version_number":"{num}","version_type":"release","game_versions":["1.21.1"],"loaders":["fabric"],"dependencies":{deps},"files":[{{"url":"{base}/f/{file}","filename":"{file}","primary":true,"hashes":{{}},"size":1234}}]}}]"#)
+        };
+        vec![
+            project("sodium", "Sodium"),
+            project("fapi", "Fabric API"),
+            project("lib", "Cloth Config"),
+            ("/project/sodium/version".to_string(), version("sodium", "0.6.0", r#"[{"project_id":"fapi","dependency_type":"required"},{"project_id":"opt","dependency_type":"optional"},{"project_id":"fapi","dependency_type":"required"}]"#, "sodium.jar")),
+            ("/project/fapi/version".to_string(), version("fapi", "0.100", r#"[{"project_id":"lib","dependency_type":"required"}]"#, "fapi.jar")),
+            ("/project/lib/version".to_string(), version("lib", "15", "[]", "lib.jar")),
+            ("/f/sodium.jar".into(), "sodium".into()),
+            ("/f/fapi.jar".into(), "fapi".into()),
+            ("/f/lib.jar".into(), "lib".into()),
+        ]
+    }
+
+    #[tokio::test]
+    async fn the_plan_lists_what_install_will_add_and_writes_nothing() {
+        let dir = std::env::temp_dir().join(format!("berger-plan-{}-{}", std::process::id(), crate::auth::now()));
+        fs::create_dir_all(dir.join("mods")).unwrap();
+        let http = reqwest::Client::new();
+        let inst: Instance = serde_json::from_str(r#"{"id":"p","name":"P","loader":"fabric","mc_version":"1.21.1","created":1}"#).unwrap();
+
+        let url = serve_routes(routes_for).await;
+        let mr = Modrinth::with_base(http.clone(), url);
+
+        let plan = plan_project(&mr, &inst, &dir, "sodium", Kind::Mod).await.unwrap();
+        assert_eq!(plan.iter().map(|p| p.title.as_str()).collect::<Vec<_>>(), ["Sodium", "Fabric API", "Cloth Config"], "the mod, then what it needs, then what that needs; duplicates and optional ones left out");
+        assert_eq!(plan.iter().map(|p| p.dependency).collect::<Vec<_>>(), [false, true, true]);
+        assert_eq!(plan[0].size, 1234);
+        assert!(fs::read_dir(dir.join("mods")).unwrap().next().is_none() && !dir.join("installed.json").exists(), "planning writes nothing");
+
+        // Installing does exactly what the plan said.
+        let added = install_project(&mr, &http, &inst, &dir, "sodium", Kind::Mod).await.unwrap();
+        assert_eq!(added.iter().map(|r| r.title.as_str()).collect::<Vec<_>>(), plan.iter().map(|p| p.title.as_str()).collect::<Vec<_>>());
+        assert_eq!(added.iter().map(|r| r.file.as_str()).collect::<Vec<_>>(), plan.iter().map(|p| p.file.as_str()).collect::<Vec<_>>());
+        // And once it is in, there is nothing left to plan.
+        assert!(plan_project(&mr, &inst, &dir, "sodium", Kind::Mod).await.unwrap().is_empty());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn planning_refuses_vanilla_and_missing_versions() {
+        let http = reqwest::Client::new();
+        let url = serve_routes(routes_for).await;
+        let mr = Modrinth::with_base(http, url);
+        let vanilla: Instance = serde_json::from_str(r#"{"id":"v","name":"V","loader":"vanilla","mc_version":"1.21.1","created":1}"#).unwrap();
+        assert!(plan_project(&mr, &vanilla, Path::new("/nonexistent"), "sodium", Kind::Mod).await.unwrap_err().to_string().contains("Vanilla"));
+        let fab: Instance = serde_json::from_str(r#"{"id":"p","name":"P","loader":"fabric","mc_version":"1.21.1","created":1}"#).unwrap();
+        assert!(plan_project(&mr, &fab, Path::new("/nonexistent"), "nothing", Kind::Mod).await.is_err());
+    }
+
+    /// Serve routes built from the server's own address, so file links can point back at it.
+    async fn serve_routes(make: impl Fn(&str) -> Vec<(String, String)>) -> String {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let routes = make(&url);
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut s, _)) = listener.accept().await else { break };
+                let routes = routes.clone();
+                tokio::spawn(async move {
+                    let mut buf = vec![0u8; 8192];
+                    let n = s.read(&mut buf).await.unwrap_or(0);
+                    let head = String::from_utf8_lossy(&buf[..n]).to_string();
+                    let path = head.split_whitespace().nth(1).unwrap_or("/").split('?').next().unwrap_or("/").to_string();
+                    let res = match routes.iter().find(|(p, _)| *p == path) {
+                        Some((_, b)) => format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{b}", b.len()),
+                        None => "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_string(),
+                    };
+                    let _ = s.write_all(res.as_bytes()).await;
+                });
+            }
+        });
+        url
     }
 }

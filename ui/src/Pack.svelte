@@ -12,6 +12,8 @@
   import JavaPick from './JavaPick.svelte'
   import Backups from './Backups.svelte'
   import Logs from './Logs.svelte'
+  import Files from './Files.svelte'
+  import Servers from './Servers.svelte'
   import Health from './Health.svelte'
 
   let { pack, onbrowse, onupgrade, onaccount, onopen, onrefresh } = $props()
@@ -39,9 +41,14 @@
   const pct = $derived(prog && prog.total ? Math.round((prog.done / prog.total) * 100) : 0)
   const running = $derived(games.running[pack.id])
   const ready = $derived(pack.ready || prog?.state === 'done')
-  const tabs = [...kinds, ['backups', 'Backups'], ['logs', 'Logs'], ['health', 'Health'], ['settings', 'Settings']]
+  const tabs = [...kinds, ['backups', 'Backups'], ['files', 'Files'], ['logs', 'Logs'], ['health', 'Health'], ['settings', 'Settings']]
   const content = ['mod', 'resourcepack', 'shaderpack', 'world']
   const empty = { mod: 'No mods yet.', resourcepack: 'No resource packs yet.', shaderpack: 'No shader packs yet.', world: 'No worlds yet.' }
+  // Worlds and saved servers for the Worlds tab, so each can be opened straight from here.
+  let places = $state(null)
+  const worldNames = $derived(new Set((places?.worlds ?? []).map((w) => w.name)))
+  const playHint = $derived(places?.unsupported || (!ready ? 'Download this pack first.' : running ? 'Already running.' : ''))
+  const jump = (kind, name) => play(pack, onaccount, { kind, name })
   const known = $derived(Object.fromEntries(records.map((r) => [r.file, r])))
 
   // Jar Audit: the dots, the notice and the drawer all read from one report.
@@ -77,6 +84,7 @@
     } catch (e) { say(String(e), true) }
     // The audit follows the mods folder. It never blocks the list from showing.
     if (tab === 'mod') audit()
+    if (tab === 'world') places = (await call('list_places', { id: pack.id }).catch(() => null)) ?? null
   }
   $effect(() => { tab; load() })
 
@@ -166,6 +174,21 @@
     ov = { ...ov, ...patch }
     try { await call('save_overrides', { id: pack.id, overrides: $state.snapshot(ov) }) } catch (e) { say(String(e), true) }
   }
+  // Copy another pack's settings onto this one.
+  let others = $state([])
+  let copyFrom = $state('')
+  async function loadOthers() { others = ((await call('list_instances').catch(() => [])) ?? []).filter((p) => p.id !== pack.id) }
+  $effect(() => { if (tab === 'settings') loadOthers() })
+  async function copySettings() {
+    if (!copyFrom) return
+    const from = others.find((p) => p.id === copyFrom)
+    try {
+      await call('copy_pack_settings', { from: copyFrom, to: pack.id })
+      ov = { ...(from?.overrides ?? {}) }
+      say(`Copied ${from?.name ?? 'that pack'}'s settings to ${pack.name}.`)
+      copyFrom = ''
+    } catch (e) { say(String(e), true) }
+  }
   const custom = { memory: () => ov.memory_mb != null, jvm: () => ov.jvm_preset != null, java: () => ov.java_path != null, window: () => ov.width != null }
 
   // Play is the one main action, so it lives in the top bar.
@@ -254,6 +277,7 @@
             </div>
             <span class="muted" style="font-size:12px">{fmtSize(it.size)}</span>
             {#if r}<button class="btn" onclick={() => showVersions(r)}>Versions</button>{/if}
+            {#if tab === 'world' && worldNames.has(it.name)}<button class="btn" disabled={!!playHint} title={playHint} aria-label="Play {it.name}" onclick={() => jump('world', it.name)}>Play</button>{/if}
             {#if tab === 'mod'}<Toggle on={it.enabled} label="Enable {it.name}" onchange={() => toggle(it)} />{/if}
             <button class="btn" class:bad={armed === it.name} onclick={() => del(it)}>{armed === it.name ? 'Sure?' : 'Delete'}</button>
           </div>
@@ -274,8 +298,12 @@
       </div>
       <div class="muted" style="font-size:12px">Drag more files onto the window to add them.{#if tab === 'mod' && pack.loader !== 'vanilla'}{' '}<button class="link" disabled={busy} onclick={faster}>Add performance mods</button>{/if}</div>
     {/if}
+    {#if tab === 'world' && places?.unsupported}<div class="muted" style="font-size:12px" role="status">{places.unsupported}</div>{/if}
+    {#if tab === 'world' && places}<Servers servers={places.servers} hint={playHint} onplay={(addr) => jump('server', addr)} />{/if}
   {:else if tab === 'backups'}
     <Backups {pack} onrestore={load} />
+  {:else if tab === 'files'}
+    <Files {pack} />
   {:else if tab === 'logs'}
     <Logs {pack} ontab={(k) => (tab = k)} />
   {:else if tab === 'health'}
@@ -283,6 +311,19 @@
   {:else if glob}
     <PackEdit {pack} onchange={() => onrefresh?.()} onduplicated={(c) => onopen?.(c)} />
     <div class="muted" style="font-size:13px">Anything you leave off uses your default from Settings.</div>
+    {#if others.length}
+      <div class="copyset">
+        <label for="copy-from" class="muted" style="font-size:12px">Copy settings from another pack</label>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <select id="copy-from" class="in" bind:value={copyFrom}>
+            <option value="">Choose a pack</option>
+            {#each others as o (o.id)}<option value={o.id}>{o.name}</option>{/each}
+          </select>
+          <button class="btn" disabled={!copyFrom} onclick={copySettings}>Copy settings</button>
+        </div>
+        <div class="muted" style="font-size:12px">Copies memory, Java and window choices. It does not change mods, worlds, or the version.</div>
+      </div>
+    {/if}
     <div class="card sec">
       <div class="field">
         <div><div class="name">Memory</div><div class="hint">{custom.memory() ? 'Custom for this pack' : 'Using default: ' + (glob.memory_mb / 1024).toFixed(1) + ' GB'}</div></div>
@@ -325,6 +366,7 @@
 {/if}
 
 <style>
+  .copyset{display:flex;flex-direction:column;gap:6px;align-items:flex-start}
   .status{padding:12px 16px;display:flex;flex-direction:column;gap:8px}
   .status:has(button){flex-direction:row;justify-content:space-between;align-items:center}
   .drop{border:1px dashed var(--line2);border-radius:6px;padding:36px;text-align:center;display:flex;flex-direction:column;gap:10px;align-items:center}

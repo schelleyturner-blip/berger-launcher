@@ -10,7 +10,7 @@ use berger_core::{
     hardware::{self, Hardware, Tier},
     health::Health,
     importer::Found,
-    install::{Record, Update},
+    install::{Planned, Record, Update},
     instance::Instance,
     java::JavaInfo,
     logs::{Finding, LogFile},
@@ -19,7 +19,7 @@ use berger_core::{
     play::{Events, GameEvent},
     screens::Shot,
     settings::{self, Overrides, Settings},
-    framecost, upgrade, Core, PackUpdates,
+    datamove, framecost, upgrade, Core, PackUpdates,
 };
 use serde::Serialize;
 use std::{path::PathBuf, sync::Arc};
@@ -133,6 +133,12 @@ async fn resource_summary(core: Shared<'_>) -> Res<berger_core::usage::Summary> 
     tauri::async_runtime::spawn_blocking(move || berger_core::usage::summary(&dirs, &settings)).await.map_err(s)
 }
 
+/// What an install would add, with what it needs. Writes nothing.
+#[tauri::command]
+async fn plan_install(core: Shared<'_>, id: String, project: String, kind: Kind) -> Res<Vec<Planned>> {
+    core.plan_install(&id, &project, kind).await.map_err(s)
+}
+
 #[tauri::command]
 async fn install_project(core: Shared<'_>, id: String, project: String, kind: Kind) -> Res<Vec<Record>> {
     core.install_project(&id, &project, kind).await.map_err(s)
@@ -196,9 +202,21 @@ fn get_settings(core: Shared) -> Settings {
     core.settings.get()
 }
 
+/// Berger's own starting values, so the UI can offer "reset to default" without keeping a second copy of them.
+#[tauri::command]
+fn default_settings() -> Settings {
+    Settings::default()
+}
+
 #[tauri::command]
 fn save_settings(core: Shared, settings: Settings) -> Res<()> {
     core.settings.set(settings).map_err(s)
+}
+
+/// Gives one pack the same per-pack settings as another (memory, Java, window). Nothing else about it changes.
+#[tauri::command]
+fn copy_pack_settings(core: Shared, from: String, to: String) -> Res<()> {
+    core.copy_pack_settings(&from, &to).map_err(s)
 }
 
 #[tauri::command]
@@ -299,6 +317,46 @@ async fn upgrade_test_launch(core: Shared<'_>, new_id: String, account: Option<S
     upgrade::run::test_launch(core.inner(), &new_id, account.as_deref(), secs.unwrap_or(120).clamp(10, 120)).await.map_err(s)
 }
 
+// ---- Moving the data folder ----
+
+#[tauri::command]
+fn data_move_preview(core: Shared, dest: String) -> datamove::Preview {
+    datamove::preview(&core, &PathBuf::from(dest))
+}
+
+/// Copies and checks everything, then points Berger at the new folder. Progress comes as "data-move" events.
+#[tauri::command]
+async fn data_move_run(app: AppHandle, core: Shared<'_>, dest: String) -> Res<datamove::Moved> {
+    let c = core.inner().clone();
+    let notify: datamove::Notify = Arc::new(move |p| {
+        let _ = app.emit("data-move", p);
+    });
+    tauri::async_runtime::spawn_blocking(move || datamove::run(&c, &PathBuf::from(dest), notify)).await.map_err(s)?.map_err(s)
+}
+
+#[tauri::command]
+fn data_move_cancel() -> bool {
+    datamove::cancel()
+}
+
+/// The folder left behind by the last move and what it holds, or nothing.
+#[tauri::command]
+async fn data_old_folder() -> Option<(String, u64)> {
+    tauri::async_runtime::spawn_blocking(datamove::old_folder).await.ok().flatten()
+}
+
+#[tauri::command]
+async fn data_delete_old(core: Shared<'_>) -> Res<u64> {
+    let c = core.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || datamove::delete_previous(&c)).await.map_err(s)?.map_err(s)
+}
+
+/// Starts Berger again so it opens the new data folder.
+#[tauri::command]
+fn restart_app(app: AppHandle) {
+    app.restart()
+}
+
 // ---- Frame cost (Phase 4) ----
 
 /// Reads a Spark export (or a Minecraft debug report) the person dropped or chose. Nothing is written to the pack.
@@ -367,7 +425,7 @@ struct GameExit {
 }
 
 #[tauri::command]
-async fn launch(app: AppHandle, core: Shared<'_>, id: String, account: Option<String>) -> Res<()> {
+async fn launch(app: AppHandle, core: Shared<'_>, id: String, account: Option<String>, target: Option<berger_core::quickplay::Target>) -> Res<()> {
     let (a, i) = (app.clone(), id.clone());
     let events: Events = Arc::new(move |e| match e {
         GameEvent::Log(line) => {
@@ -377,7 +435,7 @@ async fn launch(app: AppHandle, core: Shared<'_>, id: String, account: Option<St
             let _ = a.emit("game-exit", GameExit { id: i.clone(), code, secs });
         }
     });
-    core.inner().launch(&id, account.as_deref(), events).await.map_err(s)?;
+    core.inner().launch_into(&id, account.as_deref(), events, target).await.map_err(s)?;
     let _ = app.emit("game-started", id.clone());
     match core.settings.get().after_launch.as_str() {
         "minimize" => {
@@ -561,6 +619,36 @@ fn delete_backup(core: Shared, id: String, name: String) -> Res<()> {
 }
 
 #[tauri::command]
+fn list_places(core: Shared, id: String) -> Res<berger_core::quickplay::Places> {
+    core.places(&id).map_err(s)
+}
+
+#[tauri::command]
+fn files_list(core: Shared, id: String, path: String) -> Res<Vec<berger_core::files::Entry>> {
+    core.files_list(&id, &path).map_err(s)
+}
+
+#[tauri::command]
+fn files_read(core: Shared, id: String, path: String) -> Res<berger_core::files::TextFile> {
+    core.files_read(&id, &path).map_err(s)
+}
+
+#[tauri::command]
+fn files_write(core: Shared, id: String, path: String, text: String, expected_ms: u64) -> Res<()> {
+    core.files_write(&id, &path, &text, expected_ms).map_err(s)
+}
+
+#[tauri::command]
+fn files_versions(core: Shared, id: String, path: String) -> Res<Vec<(String, u64)>> {
+    core.files_versions(&id, &path).map_err(s)
+}
+
+#[tauri::command]
+fn files_read_version(core: Shared, id: String, name: String) -> Res<String> {
+    core.files_read_version(&id, &name).map_err(s)
+}
+
+#[tauri::command]
 fn list_logs(core: Shared, id: String) -> Res<Vec<LogFile>> {
     core.logs(&id).map_err(s)
 }
@@ -569,11 +657,14 @@ fn list_logs(core: Shared, id: String) -> Res<Vec<LogFile>> {
 struct LogText {
     text: String,
     findings: Vec<Finding>,
+    /// Lines in the part of the log that was read, and how many of them are folded away.
+    lines: usize,
+    hidden: usize,
 }
 
 #[tauri::command]
-fn read_log(core: Shared, id: String, name: String) -> Res<LogText> {
-    core.read_log(&id, &name).map(|(text, findings)| LogText { text, findings }).map_err(s)
+fn read_log(core: Shared, id: String, name: String, full: Option<bool>) -> Res<LogText> {
+    core.read_log(&id, &name, full.unwrap_or(false)).map(|(c, findings)| LogText { text: c.text, findings, lines: c.lines, hidden: c.hidden }).map_err(s)
 }
 
 #[tauri::command]
@@ -689,6 +780,7 @@ fn main() {
             delete_instance,
             mc_versions,
             search_mods,
+            plan_install,
             install_project,
             installed_projects,
             installed_records,
@@ -715,6 +807,8 @@ fn main() {
             get_settings,
             save_settings,
             save_overrides,
+            default_settings,
+            copy_pack_settings,
             system_info,
             recommended_memory,
             detect_java,
@@ -728,6 +822,12 @@ fn main() {
             upgrade_report,
             upgrade_test_launch,
             export_upgrade_plan,
+            data_move_preview,
+            data_move_run,
+            data_move_cancel,
+            data_old_folder,
+            data_delete_old,
+            restart_app,
             tick_import_file,
             tick_import_link,
             tick_latest,
@@ -748,6 +848,12 @@ fn main() {
             upload_skin,
             set_cape,
             list_backups,
+            list_places,
+            files_list,
+            files_read,
+            files_write,
+            files_versions,
+            files_read_version,
             create_backup,
             restore_backup,
             delete_backup,

@@ -43,7 +43,8 @@ export async function loadAccounts() {
 export const activeAccount = () => accounts.list.find((a) => a.active) ?? accounts.list[0]
 
 // Start a pack's game. If nobody is signed in, send the person to sign in.
-export async function play(pack, needAccount) {
+// `target` opens a world or server as the game starts: { kind: 'world' | 'server', name }.
+export async function play(pack, needAccount, target = null) {
   const a = activeAccount()
   if (!a) {
     say('Sign in with Microsoft first.', true)
@@ -51,7 +52,7 @@ export async function play(pack, needAccount) {
     return
   }
   try {
-    await call('launch', { id: pack.id, account: a.id })
+    await call('launch', { id: pack.id, account: a.id, target })
   } catch (e) {
     say(String(e), true)
   }

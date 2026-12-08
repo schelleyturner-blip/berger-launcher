@@ -62,6 +62,11 @@ impl Core {
 
     /// Start the game for a pack. Returns once it is running; `events` hears about the rest.
     pub async fn launch(self: &Arc<Self>, id: &str, account: Option<&str>, events: Events) -> Result<()> {
+        self.launch_into(id, account, events, None).await
+    }
+
+    /// Like `launch`, but opens a world or server as the game starts.
+    pub async fn launch_into(self: &Arc<Self>, id: &str, account: Option<&str>, events: Events, target: Option<crate::quickplay::Target>) -> Result<()> {
         if self.running.lock().unwrap().contains_key(id) {
             return Err(Error::Other("This pack is already running.".into()));
         }
@@ -94,7 +99,14 @@ impl Core {
                 )));
             }
         }
-        let cmd = launch::build(&self.dirs, &inst, &pack_dir, &meta, &settings, &player, &java)?;
+        let mut cmd = launch::build(&self.dirs, &inst, &pack_dir, &meta, &settings, &player, &java)?;
+        // Game arguments come last on the command line, so these go at the very end. Checked before the hook runs.
+        if let Some(t) = &target {
+            if meta.arguments.is_none() {
+                return Err(Error::Other("This version cannot open a world or server on start-up.".into()));
+            }
+            cmd.args.extend(crate::quickplay::args(&pack_dir, &inst.mc_version, t)?);
+        }
         run_hook(&settings.pre_launch, &pack_dir).await?;
 
         let mut c = std::process::Command::new(&cmd.program);

@@ -86,6 +86,7 @@ const mock = {
   resource_summary: () => ({ disk_bytes: 4_300_000_000, backup_bytes: 640_000_000, packs: 3, java: 'Automatic' }),
   pack_counts: () => ({ survival: 128, 'tech-pack': 214, 'cozy-farm': 0 }),
   installed_projects: () => ['b'],
+  plan_install: ({ project }) => (project === 'solo' ? [{ project_id: 'solo', title: 'Solo Mod', version_number: '1.0', file: 'solo.jar', size: 90000, dependency: false }] : [{ project_id: 'AANobbMI', title: 'Sodium', version_number: '0.6.2', file: 'sodium-fabric-0.6.2.jar', size: 1200000, dependency: false }, { project_id: 'P7dR8mSH', title: 'Fabric API', version_number: '0.105.0', file: 'fabric-api-0.105.0.jar', size: 2300000, dependency: true }, { project_id: 'cloth', title: 'Cloth Config API', version_number: '15.0.1', file: 'cloth-config-15.0.1.jar', size: 640000, dependency: true }]),
   install_project: () => [{ title: 'Sodium' }, { title: 'Fabric API' }],
   upgrade_incomplete: () => (typeof window !== 'undefined' && window.__mockLeft ? window.__mockLeft : []),
   upgrade_cancel: () => { if (typeof window !== 'undefined') window.__cancelled = true; return true },
@@ -101,6 +102,8 @@ const mock = {
   toggle_content: ({ name }) => name + '.disabled', remove_content: () => null,
   add_files: ({ paths }) => paths.map((p) => ({ name: p, kind: 'mod', ok: true, message: '' })),
   open_folder: () => null,
+  copy_pack_settings: ({ from, to }) => { if (from === to) throw 'Pick a different pack to copy from.'; return null },
+  default_settings: () => defaults,
   get_settings: () => ({ ...defaults, theme: (typeof localStorage !== 'undefined' && localStorage.getItem('berger-theme')) || 'dark' }), save_settings: () => null, save_overrides: () => null,
   system_info: () => ({ total_memory_mb: 16384, data_dir: 'C:\\Users\\you\\AppData\\Roaming\\berger-launcher', os: 'windows' }),
   recommended_memory: () => 6144,
@@ -110,7 +113,7 @@ const mock = {
   sign_in_poll: () => false, set_active_account: () => null, remove_account: () => null,
   skin_profile: () => ({ id: 'u1', name: 'Turner', skins: [{ id: 's', state: 'ACTIVE', url: SKIN, variant: 'CLASSIC' }], capes: [{ id: 'c1', state: 'ACTIVE', url: '', alias: 'Migrator' }, { id: 'c2', state: 'INACTIVE', url: '', alias: 'Vanilla' }] }),
   upload_skin: () => null, set_cape: () => null,
-  launch: () => null, kill_game: () => true, running_games: () => [],
+  launch: (a) => { if (typeof window !== 'undefined') (window.__launched ??= []).push(a); return null }, kill_game: () => true, running_games: () => [],
   list_backups: () => [{ name: '1765000000-before-install.zip', reason: 'before install', created: 1765000000, size: 2400000 }, { name: '1764990000-manual.zip', reason: 'manual', created: 1764990000, size: 2300000 }],
   audit_mods: () => ({
     offline: false, note: null, unreadable: [], audited_at: 1765000000,
@@ -144,7 +147,7 @@ const mock = {
   list_quarantined: () => [],
   create_backup: () => null, restore_backup: () => null, delete_backup: () => null,
   list_logs: () => [{ name: 'crash-reports/crash-2026-12-07_15.30.txt', kind: 'crash', size: 8200, modified: 1765000000 }, { name: 'logs/latest.log', kind: 'log', size: 52000, modified: 1765000100 }],
-  read_log: () => ({ text: '---- Minecraft Crash Report ----\nDescription: Ticking entity\n\njava.lang.OutOfMemoryError: Java heap space\n\tat net.minecraft.Foo(Foo.java:12)', findings: [{ title: 'Ran out of memory', detail: "Give this pack more memory in its Settings tab." }] }),
+  read_log: ({ full }) => ({ lines: 40213, hidden: full ? 0 : 40201, text: full ? 'Failed to load texture\n'.repeat(60) : '[10:00:00] [Render thread/WARN]: Failed to load texture\n    ... the line above came round 40199 more times (40199 lines hidden)\n---- Minecraft Crash Report ----\nDescription: Ticking entity\n\njava.lang.OutOfMemoryError: Java heap space\n\tat net.minecraft.Foo(Foo.java:12)', findings: [{ title: 'Ran out of memory', detail: "Give this pack more memory in its Settings tab." }] }),
   set_tags: () => null, shared_folders: () => ['my-mods'],
   check_updates: () => [{ project_id: 'a', title: 'Sodium', from: '0.6.1', to: '0.6.2', version_id: 'v9', version_type: 'release' }],
   install_version: () => ({ title: 'Sodium' }),
@@ -178,6 +181,54 @@ const mock = {
   bench_worlds: () => ['Creative Build', 'Survival Main'],
   bench_run: ({ id }) => mockBench(id),
   bench_cancel: () => { if (typeof window !== 'undefined') window.__cancelled = true; return true },
+  data_old_folder: () => (typeof window !== 'undefined' && window.__old ? ['C:\\Users\\you\\AppData\\Roaming\\berger-launcher\\data', 31400000000] : null),
+  data_move_preview: ({ dest }) => {
+    const base = { from: 'C:\\Users\\you\\AppData\\Roaming\\berger-launcher\\data', to: dest, files: 48210, bytes: 31400000000, free: 412000000000, ok: true, problems: [], suggested: null }
+    if (/^[A-Za-z]:\\?$/.test(dest)) return { ...base, ok: false, problems: ['That is the top of a drive. Berger needs its own folder inside it.'], suggested: dest.replace(/\\?$/, '\\') + 'Berger Launcher' }
+    if (!/^[A-Za-z]:\\/.test(dest)) return { ...base, ok: false, problems: ['Type or choose the whole folder path, such as D:\\Games\\Berger Launcher.'] }
+    if (/full/i.test(dest)) return { ...base, ok: false, free: 9000000000, problems: ['Not enough room there. The move needs about 33.1 GB and the drive has 9.0 GB free.'] }
+    return base
+  },
+  data_move_run: async ({ dest }) => {
+    const w = typeof window !== 'undefined' ? window : {}
+    const total = 31400000000
+    for (let i = 1; i <= 5; i++) {
+      if (w.__cancelled) { w.__cancelled = false; throw 'Cancelled.' }
+      w.__emit?.('data-move', { stage: 'copy', done: Math.round((total * i) / 6), total, message: 'profiles/survival/mods/sodium-fabric-0.6.2.jar' })
+      await new Promise((r) => setTimeout(r, w.__fast ? 0 : 400))
+    }
+    w.__emit?.('data-move', { stage: 'check', done: total, total, message: 'Every file was checked' })
+    return { from: 'C:\\Users\\you\\AppData\\Roaming\\berger-launcher\\data', to: dest, files: 48210, bytes: total, restart_required: true }
+  },
+  data_move_cancel: () => { if (typeof window !== 'undefined') window.__cancelled = true; return true },
+  data_delete_old: () => 31400000000,
+  restart_app: () => null,
+  list_places: () => ({
+    worlds: [{ name: 'New World', modified: 1765000000 }],
+    servers: typeof window !== 'undefined' && window.__noServers ? [] : [{ name: 'Friends SMP', address: 'play.friends.example:25570' }, { name: 'Hypixel', address: 'mc.hypixel.net' }],
+    unsupported: typeof window !== 'undefined' && window.__oldMc ? 'Minecraft 1.19.4 cannot open a world or server on start-up. This needs 1.20 or newer.' : null,
+  }),
+  files_list: ({ path }) => {
+    const m = 1765000000
+    const t = {
+      '': [['config', 1], ['crash-reports', 1], ['logs', 1], ['mods', 1], ['saves', 1], ['installed.json', 0, 412], ['options.txt', 0, 1980]],
+      config: [['sodium-options.json', 0, 640], ['lithium.properties', 0, 2210], ['fabric_loader_dependencies.json', 0, 88], ['iris.properties', 0, 390]],
+      mods: [['sodium-fabric-0.6.2.jar', 0, 1500000, 1]],
+      'crash-reports': [['crash-2025-12-01_18.22.04-client.txt', 0, 9120]],
+      logs: [['latest.log', 0, 40220]],
+      saves: [['New World', 1]],
+    }[path]
+    if (!t) throw 'That folder is not there.'
+    return t.map(([name, dir, size = 0, bin]) => ({ name, dir: !!dir, size, modified: m, text: !dir && !bin }))
+  },
+  files_read: ({ path }) => {
+    if (path === 'installed.json') return { path, text: '[]\n', size: 3, modified_ms: 1, read_only: 'Berger keeps this file itself.' }
+    const body = path.endsWith('.json') ? '{\n  "quality": { "enable_clouds": true },\n  "advanced": { "cpu_render_ahead_limit": 3 }\n}\n' : path.startsWith('crash') ? '---- Minecraft Crash Report ----\n// Who set us up the TNT?\nDescription: Rendering overlay\n' : 'renderDistance:12\nmaxFps:120\nguiScale:2\n'
+    return { path, text: body, size: body.length, modified_ms: 5, read_only: null }
+  },
+  files_write: ({ path }) => { if (typeof window !== 'undefined' && window.__stale) throw 'This file changed after you opened it. Close it and open it again so you do not overwrite the newer version.'; return null },
+  files_versions: () => [['1765000100-x', 1765000100], ['1764990000-x', 1764990000]],
+  files_read_version: () => 'renderDistance:8\nmaxFps:60\n',
   detect_java: () => [{ path: 'C:\\Program Files\\Eclipse Adoptium\\jdk-21\\bin\\java.exe', version: '21.0.5', managed: false }]
 }
 

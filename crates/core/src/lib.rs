@@ -6,8 +6,10 @@ pub mod auth;
 pub mod backup;
 pub mod content;
 pub mod cover;
+pub mod datamove;
 pub mod download;
 pub mod framecost;
+pub mod files;
 pub mod game;
 pub mod hardware;
 pub mod health;
@@ -24,6 +26,7 @@ pub mod modrinth;
 pub mod mojang;
 pub mod mrpack;
 pub mod play;
+pub mod quickplay;
 pub mod screens;
 pub mod settings;
 pub mod upgrade;
@@ -55,6 +58,11 @@ pub const USER_AGENT: &str = concat!(
 
 /// Where Berger keeps its data (packs, game files, settings) on this computer.
 pub fn data_dir() -> PathBuf {
+    datamove::location(&default_data_dir())
+}
+
+/// The folder Berger uses unless the person moved it. It also holds the note about where it moved to.
+pub fn default_data_dir() -> PathBuf {
     directories::ProjectDirs::from("", "", "berger-launcher")
         .map(|d| d.data_dir().to_path_buf())
         .unwrap_or_else(|| PathBuf::from("berger-data"))
@@ -112,6 +120,13 @@ impl Core {
         inst.loader_version = done.loader_version;
         inst.ready = true;
         self.instances.save(&inst)
+    }
+
+    /// What installing this would add, including what it needs. Writes nothing.
+    pub async fn plan_install(&self, id: &str, project: &str, kind: content::Kind) -> Result<Vec<install::Planned>> {
+        let inst = self.instances.get(id)?;
+        let dir = self.instances.dir(id)?;
+        install::plan_project(&self.modrinth, &inst, &dir, project, kind).await
     }
 
     /// Install a Modrinth project (and its required mods) into a pack.
@@ -209,14 +224,54 @@ impl Core {
         backup::delete(&self.instances.dir(id)?, name)
     }
 
+    /// Copy one pack's own settings (memory, Java, window) onto another. Only the settings the first pack has changed
+    /// move over, and settings it leaves at the default are cleared on the second so the two match.
+    pub fn copy_pack_settings(&self, from: &str, to: &str) -> Result<()> {
+        if from == to {
+            return Err(Error::Other("Pick a different pack to copy from.".into()));
+        }
+        let o = self.instances.get(from)?.overrides;
+        self.instances.set_overrides(to, o)
+    }
+
+    /// Worlds and saved servers that can be opened straight from Berger.
+    pub fn places(&self, id: &str) -> Result<quickplay::Places> {
+        let inst = self.instances.get(id)?;
+        Ok(quickplay::places(&self.instances.dir(id)?, &inst.mc_version))
+    }
+
+    pub fn files_list(&self, id: &str, rel: &str) -> Result<Vec<files::Entry>> {
+        files::list(&self.instances.dir(id)?, rel)
+    }
+
+    pub fn files_read(&self, id: &str, rel: &str) -> Result<files::TextFile> {
+        files::read(&self.instances.dir(id)?, rel)
+    }
+
+    pub fn files_write(&self, id: &str, rel: &str, text: &str, expected_ms: u64) -> Result<()> {
+        let running = self.running.lock().unwrap().contains_key(id);
+        files::write(&self.instances.dir(id)?, rel, text, expected_ms, running)
+    }
+
+    pub fn files_versions(&self, id: &str, rel: &str) -> Result<Vec<(String, u64)>> {
+        Ok(files::versions(&self.instances.dir(id)?, rel))
+    }
+
+    pub fn files_read_version(&self, id: &str, name: &str) -> Result<String> {
+        files::read_version(&self.instances.dir(id)?, name)
+    }
+
     pub fn logs(&self, id: &str) -> Result<Vec<logs::LogFile>> {
         Ok(logs::list(&self.instances.dir(id)?))
     }
 
-    pub fn read_log(&self, id: &str, name: &str) -> Result<(String, Vec<logs::Finding>)> {
-        let text = logs::read(&self.instances.dir(id)?, name)?;
-        let findings = logs::explain(&text);
-        Ok((text, findings))
+    /// The log text, with long runs of repeated lines folded unless `full` is asked for. What probably went wrong is
+    /// worked out from the whole text first, so folding never hides a cause.
+    pub fn read_log(&self, id: &str, name: &str, full: bool) -> Result<(logs::Compacted, Vec<logs::Finding>)> {
+        let raw = logs::read(&self.instances.dir(id)?, name)?;
+        let findings = logs::explain(&raw);
+        let shown = if full { logs::Compacted { lines: raw.lines().count(), hidden: 0, text: raw } } else { logs::compact(&raw) };
+        Ok((shown, findings))
     }
 
     // ---- Modrinth depth ----
@@ -569,6 +624,7 @@ mod tests {
         let report = download::quiet();
         is_send(core.install_game("x", &report));
         is_send(core.install_project("x", "sodium", content::Kind::Mod));
+        is_send(core.plan_install("x", "sodium", content::Kind::Mod));
         is_send(core.modrinth.search("q", "mod", None, None, "relevance", 0));
         is_send(core.mojang.manifest());
         is_send(core.scan_updates());
@@ -585,7 +641,8 @@ mod tests {
         is_send(core.finish_import("x", std::path::Path::new("x"), &rep2));
         let ev: play::Events = std::sync::Arc::new(|_| {});
         let shared = std::sync::Arc::new(Core::at(std::env::temp_dir().join(format!("berger-core2-{}", std::process::id()))).unwrap());
-        is_send(shared.launch("x", None, ev));
+        is_send(shared.launch("x", None, ev.clone()));
+        is_send(shared.launch_into("x", None, ev, None));
         is_send(core.sign_in_start());
         is_send(core.sign_in_poll("x"));
         is_send(core.check_updates("x"));
@@ -612,6 +669,27 @@ mod tests {
         assert!(root.join("profiles/old-pack").is_dir());
         assert!(!root.join("instances").exists());
         let _ = std::fs::remove_dir_all(core.root());
+    }
+
+    #[test]
+    fn copying_pack_settings_matches_the_second_pack_to_the_first_and_touches_nothing_else() {
+        let root = std::env::temp_dir().join(format!("berger-copyset-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let core = Core::at(root.clone()).unwrap();
+        let a = core.create_instance("Source", "fabric", "1.21.1", None).unwrap();
+        let b = core.create_instance("Target", "fabric", "1.20.1", None).unwrap();
+        core.instances.set_overrides(&a.id, settings::Overrides { memory_mb: Some(8192), width: Some(1920), height: Some(1080), ..Default::default() }).unwrap();
+        core.instances.set_overrides(&b.id, settings::Overrides { java_path: Some("C:/java".into()), fullscreen: Some(true), ..Default::default() }).unwrap();
+        core.copy_pack_settings(&a.id, &b.id).unwrap();
+        let after = core.instances.get(&b.id).unwrap();
+        assert_eq!((after.overrides.memory_mb, after.overrides.width, after.overrides.height), (Some(8192), Some(1920), Some(1080)));
+        assert_eq!((after.overrides.java_path, after.overrides.fullscreen), (None, None), "what the source leaves at the default is cleared, so the two match");
+        assert_eq!((after.mc_version.as_str(), after.name.as_str()), ("1.20.1", "Target"), "version and name are untouched");
+        assert_eq!(core.instances.get(&a.id).unwrap().overrides.memory_mb, Some(8192), "the source is untouched");
+        assert!(core.copy_pack_settings(&a.id, &a.id).is_err());
+        assert!(core.copy_pack_settings(&a.id, "nope").is_err());
+        assert!(core.copy_pack_settings("nope", &a.id).is_err());
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]

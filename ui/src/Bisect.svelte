@@ -47,7 +47,7 @@
 </script>
 
 <div class="card box">
-  <div style="font-weight:600">Find the crashing mod</div>
+  <div style="font-weight:500">Find the crashing mod</div>
   {#if suspects}
     <div class="muted">{suspects.length} mods left to check. Berger turned half of them off. Start the game and see if it still crashes.</div>
     <div style="display:flex;gap:8px">

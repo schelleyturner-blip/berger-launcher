@@ -23,7 +23,7 @@
   .mem{display:flex;flex-direction:column;gap:6px;width:360px}
   .row{display:flex;align-items:center;gap:10px}
   .row.small{justify-content:space-between;font-size:12px}
-  input[type=range]{flex:1;accent-color:var(--accent)}
-  .lvl.ok{color:var(--accent)} .lvl.warn,.note.warn{color:#fbbf24} .lvl.bad,.note.bad{color:#f87171}
+  input[type=range]{flex:1;accent-color:var(--text-1)}
+  .lvl.ok,.lvl.warn{color:var(--text-1)} .note.warn{color:var(--text-2)} .lvl.bad,.note.bad{color:var(--bad)}
   .note{font-size:12px}
 </style>

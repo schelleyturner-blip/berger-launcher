@@ -7,7 +7,12 @@ use std::{fs, path::PathBuf, sync::Mutex};
 #[serde(default)]
 pub struct Settings {
     // Appearance
+    /// A preset name like "graphite", or a custom "#rrggbb" color.
     pub accent: String,
+    /// "light" (Paper), "dark" (Charcoal) or "system".
+    pub theme: String,
+    /// Ping the servers in a pack's server list while previewing an upgrade.
+    pub ping_servers: bool,
     // Performance
     pub memory_mb: u32,
     /// "default", "optimized" or "custom"
@@ -48,7 +53,9 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            accent: "#5eead4".into(),
+            accent: "graphite".into(),
+            theme: "light".into(),
+            ping_servers: true,
             memory_mb: 4096,
             jvm_preset: "default".into(),
             jvm_args: String::new(),
@@ -194,8 +201,7 @@ mod tests {
         let path = dir.join("settings.json");
         let s = Store::open(path.clone());
         assert_eq!(s.get(), Settings::default());
-        let mut changed = Settings::default();
-        changed.accent = "#f87171".into();
+        let changed = Settings { accent: "#f87171".into(), ..Settings::default() };
         s.set(changed.clone()).unwrap();
         assert_eq!(Store::open(path.clone()).get(), changed);
         fs::write(&path, "not json").unwrap();

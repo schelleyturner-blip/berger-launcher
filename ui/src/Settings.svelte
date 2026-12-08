@@ -1,12 +1,14 @@
 <script>
-  import { call, applyAccent } from './lib.js'
-  import { say, checkUpdates } from './store.svelte.js'
+  import { call, applyAccent, applyTheme, accents, themeModes } from './lib.js'
+  import { say, checkUpdates, setBar, prefs } from './store.svelte.js'
   import Toggle from './Toggle.svelte'
   import Memory from './Memory.svelte'
   import Jvm from './Jvm.svelte'
   import JavaPick from './JavaPick.svelte'
 
-  const presets = ['#5eead4', '#34d399', '#a3e635', '#fde047', '#fbbf24', '#fb923c', '#f87171', '#f472b6', '#e879f9', '#c084fc', '#818cf8', '#60a5fa', '#38bdf8', '#22d3ee', '#f2f2f2', '#a8a29e']
+  const sections = ['Appearance', 'Performance', 'Your computer', 'Game window', 'Launch hooks', 'Notifications', 'Launcher']
+  let section = $state('Appearance')
+  $effect(() => { setBar('settings', {}) })
 
   let cfg = $state(null)
   let sys = $state({ total_memory_mb: 16384, data_dir: '', os: '' })
@@ -31,7 +33,8 @@
   // Every change saves itself half a second after the last one.
   function set(patch) {
     Object.assign(cfg, patch)
-    if ('accent' in patch) applyAccent(cfg.accent)
+    if ('accent' in patch) { prefs.accent = cfg.accent; applyAccent(cfg.accent) }
+    if ('theme' in patch) { prefs.theme = cfg.theme; applyTheme(cfg.theme) }
     if ('notify_mods' in patch || 'check_updates' in patch) renotify = true
     clearTimeout(timer)
     timer = setTimeout(async () => {
@@ -47,19 +50,41 @@
 <section class="page">
   <h1>Settings</h1>
   {#if cfg}
+  <div class="two">
+    <nav class="snav" aria-label="Settings sections">
+      {#each sections as n}<button class:on={section === n} aria-current={section === n ? 'page' : undefined} onclick={() => (section = n)}>{n}</button>{/each}
+    </nav>
+    <div class="pane">
+    {#if section === 'Appearance'}
     <div class="card sec">
       <h2>Appearance</h2>
       <div class="field">
-        <div><div class="name">Accent color</div><div class="hint">Used for buttons, progress and highlights.</div></div>
-        <div class="ctl swatches">
-          {#each presets as c}
-            <button class="sw" class:on={cfg.accent === c} style="background:{c}" aria-label="Accent {c}" onclick={() => set({ accent: c })}></button>
-          {/each}
-          <input type="color" value={cfg.accent} oninput={(e) => set({ accent: e.currentTarget.value })} aria-label="Pick any color" />
+        <div><div class="name">Theme</div><div class="hint">Paper is the light theme and Charcoal is the dark one. System follows your computer.</div></div>
+        <div class="seg2" role="radiogroup" aria-label="Theme mode">
+          {#each themeModes as [k, t]}<button role="radio" aria-checked={cfg.theme === k} class:on={cfg.theme === k} onclick={() => set({ theme: k })}>{t}</button>{/each}
         </div>
       </div>
+      <div class="field col">
+        <div><div class="name">Accent</div><div class="hint">Shows on focus rings, selected items and progress bars. Buttons stay ink.</div></div>
+        <div class="swatches" role="radiogroup" aria-label="Accent color">
+          {#each accents as [k, t]}
+            <button class="sw" role="radio" aria-checked={cfg.accent === k} class:on={cfg.accent === k} data-accent={k} onclick={() => set({ accent: k })} title={t} aria-label={t}>
+              <i style="background:oklch(var(--acc-l) {accents.find((a) => a[0] === k)[2]} {accents.find((a) => a[0] === k)[3]})"></i><span>{t}</span>
+            </button>
+          {/each}
+          <label class="sw custom" class:on={cfg.accent.startsWith('#')} title="Pick any color">
+            <input type="color" value={cfg.accent.startsWith('#') ? cfg.accent : '#4e4c47'} oninput={(e) => set({ accent: e.currentTarget.value })} aria-label="Custom accent color" /><span>Custom</span>
+          </label>
+        </div>
+      </div>
+      <div class="field">
+        <div><div class="name">Ping servers during upgrade preview</div><div class="hint">The upgrade preview checks which of your saved servers answer, to say whether they match the new version. Only servers you saved are contacted.</div></div>
+        <Toggle on={cfg.ping_servers} label="Ping servers during upgrade preview" onchange={(v) => set({ ping_servers: v })} />
+      </div>
     </div>
+    {/if}
 
+    {#if section === 'Performance'}
     <div class="card sec">
       <h2>Performance</h2>
       <div class="field">
@@ -79,7 +104,9 @@
         <input class="in num" type="number" min="1" max="32" value={cfg.max_downloads} onchange={(e) => set({ max_downloads: +e.currentTarget.value })} aria-label="Downloads at once" />
       </div>
     </div>
+    {/if}
 
+    {#if section === 'Your computer'}
     <div class="card sec">
       <h2>Your computer</h2>
       <div class="field">
@@ -104,7 +131,9 @@
         </div>
       {/if}
     </div>
+    {/if}
 
+    {#if section === 'Game window'}
     <div class="card sec">
       <h2>Game window</h2>
       <div class="field">
@@ -129,7 +158,9 @@
         <Toggle on={cfg.show_console} label="Show game console" onchange={(v) => set({ show_console: v })} />
       </div>
     </div>
+    {/if}
 
+    {#if section === 'Launch hooks'}
     <div class="card sec">
       <h2>Launch hooks</h2>
       <div class="field col"><div><div class="name">Before launch</div><div class="hint">Runs before the game starts.</div></div>
@@ -141,7 +172,9 @@
       <div class="field col"><div><div class="name">Environment variables</div><div class="hint">One per line, like KEY=value.</div></div>
         <textarea class="in" value={cfg.env} oninput={(e) => set({ env: e.currentTarget.value })} aria-label="Environment variables"></textarea></div>
     </div>
+    {/if}
 
+    {#if section === 'Notifications'}
     <div class="card sec">
       <h2>Notifications</h2>
       <div class="field">
@@ -153,7 +186,9 @@
         <Toggle on={cfg.check_updates} label="Tell me about new Berger versions" onchange={(v) => set({ check_updates: v })} />
       </div>
     </div>
+    {/if}
 
+    {#if section === 'Launcher'}
     <div class="card sec">
       <h2>Launcher</h2>
       <div class="field">
@@ -184,17 +219,33 @@
         <div class="hint">Berger Launcher 0.1.0 · GPL-3.0 · No ads, no tracking. Not an official Minecraft product, and not approved by or associated with Mojang or Microsoft.</div>
       </div>
     </div>
+    {/if}
+    </div>
+  </div>
   {/if}
 </section>
 
 <style>
-  .swatches{flex-wrap:wrap;justify-content:flex-end;max-width:360px;gap:8px}
-  .sw{width:22px;height:22px;border-radius:5px;border:2px solid transparent}
-  .sw.on{border-color:var(--text)}
-  input[type=color]{width:34px;height:24px;padding:0;border:1px solid var(--line2);border-radius:5px;background:none}
+  .two{display:grid;grid-template-columns:200px minmax(0,1fr);gap:32px;align-items:start}
+  .snav{position:sticky;top:0;display:flex;flex-direction:column;gap:2px}
+  .snav button{position:relative;height:32px;padding:0 12px;text-align:left;background:none;border:0;border-radius:var(--r-ctl);color:var(--text-2);transition:background-color var(--t-hover) var(--ease)}
+  .snav button:hover{background:var(--bg-hover);color:var(--text-1)}
+  .snav button.on{background:var(--bg-selected);color:var(--text-1)}
+  .snav button.on::before{content:'';position:absolute;left:0;top:6px;bottom:6px;width:2px;background:var(--accent);border-radius:1px}
+  .pane{display:flex;flex-direction:column;gap:16px;min-width:0;max-width:760px}
+  .seg2{display:flex;flex-shrink:0;border:1px solid var(--line-strong);border-radius:var(--r-ctl);overflow:hidden}
+  .seg2 button{height:28px;padding:0 12px;white-space:nowrap;background:none;border:0;color:var(--text-2)}
+  .seg2 button+button{border-left:1px solid var(--line-strong)}
+  .seg2 button.on{background:var(--btn-primary-bg);color:var(--btn-primary-fg)}
+  .swatches{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:8px}
+  .sw{display:flex;align-items:center;gap:8px;height:32px;padding:0 8px;background:none;border:1px solid var(--line);border-radius:var(--r-ctl);font-size:12px;color:var(--text-2);text-align:left}
+  .sw:hover{background:var(--bg-hover)}
+  .sw.on{border-color:var(--text-1);color:var(--text-1)}
+  .sw i{display:block;width:16px;height:16px;border-radius:2px;flex-shrink:0}
+  .custom input{width:16px;height:16px;padding:0;border:0;background:none;flex-shrink:0}
   .field.col{flex-direction:column;align-items:stretch;gap:8px}
   .wide{width:100%}
-  .tiers{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}
-  .tier{padding:12px;display:flex;flex-direction:column;gap:6px}
+  .tiers{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+  .tier{padding:12px;display:flex;flex-direction:column;gap:8px}
   .tier.no{opacity:.5}
 </style>

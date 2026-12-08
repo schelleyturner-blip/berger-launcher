@@ -262,10 +262,7 @@ mod tests {
     fn builds_a_full_command() {
         let root = std::env::temp_dir().join(format!("berger-launch-{}", crate::auth::now()));
         let dirs = Dirs::new(root.clone());
-        let mut s = Settings::default();
-        s.memory_mb = 6144;
-        s.jvm_preset = "optimized".into();
-        s.env = "A=1\nbad line\nB = 2".into();
+        let s = Settings { memory_mb: 6144, jvm_preset: "optimized".into(), env: "A=1\nbad line\nB = 2".into(), ..Settings::default() };
         let p = Player { name: "Turner".into(), uuid: "u".into(), token: "tok".into() };
         let c = build(&dirs, &inst(), &root.join("profiles/p"), &meta(), &s, &p, Path::new("/j/java")).unwrap();
         assert_eq!(c.program, "/j/java");
@@ -289,9 +286,7 @@ mod tests {
     fn wrapper_goes_first_and_fullscreen_is_added() {
         let root = std::env::temp_dir().join(format!("berger-launch2-{}", crate::auth::now()));
         let dirs = Dirs::new(root.clone());
-        let mut s = Settings::default();
-        s.wrapper = "gamemoderun".into();
-        s.fullscreen = true;
+        let s = Settings { wrapper: "gamemoderun".into(), fullscreen: true, ..Settings::default() };
         let p = Player { name: "n".into(), uuid: "u".into(), token: "t".into() };
         let c = build(&dirs, &inst(), &root, &meta(), &s, &p, Path::new("java")).unwrap();
         assert_eq!(c.program, "gamemoderun");

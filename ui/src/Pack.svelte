@@ -1,6 +1,6 @@
 <script>
   import { call, onDrop, loaderLabel, kinds, fmtSize, fmtTime } from './lib.js'
-  import { installs, games, say, play, ui } from './store.svelte.js'
+  import { installs, games, say, play, ui, setBar } from './store.svelte.js'
   import Cover from './Cover.svelte'
   import PackEdit from './PackEdit.svelte'
   import Toggle from './Toggle.svelte'
@@ -11,7 +11,7 @@
   import Logs from './Logs.svelte'
   import Health from './Health.svelte'
 
-  let { pack, onbrowse, onaccount, onopen, onrefresh } = $props()
+  let { pack, onbrowse, onupgrade, onaccount, onopen, onrefresh } = $props()
 
   let tab = $state('mod')
   let items = $state([])
@@ -137,12 +137,20 @@
     try { await call('save_overrides', { id: pack.id, overrides: $state.snapshot(ov) }) } catch (e) { say(String(e), true) }
   }
   const custom = { memory: () => ov.memory_mb != null, jvm: () => ov.jvm_preset != null, java: () => ov.java_path != null, window: () => ov.width != null }
+
+  // Play is the one main action, so it lives in the top bar.
+  $effect(() => {
+    setBar('pack', {
+      utility: [{ label: 'Upgrade', run: () => onupgrade(pack) }, { label: 'Export', run: exportPack }],
+      primary: running ? { label: 'Stop', run: () => call('kill_game', { id: pack.id }) } : { label: 'Play', disabled: !ready, run: () => play(pack, onaccount) }
+    })
+  })
 </script>
 
 <section class="page">
   <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px">
     <div style="display:flex;gap:16px;align-items:flex-start;min-width:0">
-      <div style="width:148px;flex-shrink:0"><Cover {pack} height={84} /></div>
+      <div style="width:148px;flex-shrink:0"><Cover {pack} height={84} radius={4} /></div>
       <div style="min-width:0">
       <h1>{pack.name}</h1>
       <div class="mono muted" style="margin-top:6px;font-size:12px">{loaderLabel[pack.loader] ?? pack.loader} {pack.mc_version} · {fmtTime(pack.playtime_secs ?? 0)}{pack.shared_mods ? ` · shares mods "${pack.shared_mods}"` : ''}</div>
@@ -155,13 +163,7 @@
     <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end">
       <button class="btn" onclick={() => onbrowse(pack)}>+ Add from Browse</button>
       {#if pack.loader !== 'vanilla'}<button class="btn" disabled={busy} onclick={faster} title="Adds Sodium, Lithium and other performance mods that fit this pack">Make it faster</button>{/if}
-      <button class="btn" onclick={exportPack}>Export</button>
       <button class="btn" onclick={() => call('open_folder', { id: pack.id })}>Open folder</button>
-      {#if running}
-        <button class="btn" onclick={() => call('kill_game', { id: pack.id })}>Stop</button>
-      {:else}
-        <button class="btn solid" disabled={!ready} onclick={() => play(pack, onaccount)}>Play</button>
-      {/if}
     </div>
   </div>
 
@@ -173,13 +175,13 @@
   {:else if prog?.state === 'error'}
     <div class="card status"><span class="err">Download failed: {prog.message}</span><button class="btn" onclick={() => call('install_game', { id: pack.id })}>Retry</button></div>
   {:else if !ready}
-    <div class="card status"><span class="muted">Game files are not downloaded yet.</span><button class="btn accent" onclick={() => call('install_game', { id: pack.id })}>Download</button></div>
+    <div class="card status"><span class="muted">Game files are not downloaded yet.</span><button class="btn" onclick={() => call('install_game', { id: pack.id })}>Download</button></div>
   {/if}
 
   {#if updates.length}
     <div class="card status">
       <span>{updates.length} {updates.length === 1 ? 'update' : 'updates'} available: {updates.map((u) => u.title).join(', ')}</span>
-      <button class="btn accent" disabled={busy} onclick={updateAll}>Update all</button>
+      <button class="btn" disabled={busy} onclick={updateAll}>Update all</button>
     </div>
   {/if}
 
@@ -190,9 +192,9 @@
   {#if content.includes(tab)}
     {#if items.length === 0}
       <div class="drop">
-        <div style="font-weight:600">{empty[tab]}</div>
+        <div style="font-weight:500">{empty[tab]}</div>
         <div class="muted">Drag mods, resource packs, shaders or worlds onto this window. Berger puts each in the right folder.</div>
-        {#if tab === 'mod' && pack.loader !== 'vanilla'}<div><button class="btn accent" disabled={busy} onclick={faster}>Add performance mods</button></div>{/if}
+        {#if tab === 'mod' && pack.loader !== 'vanilla'}<div><button class="btn" disabled={busy} onclick={faster}>Add performance mods</button></div>{/if}
       </div>
     {:else}
       <div style="display:flex;flex-direction:column;gap:6px">
@@ -216,7 +218,7 @@
                   <span class="mono">{v.version_number}</span><span class="chip">{v.version_type}</span>
                   <span style="flex:1"></span>
                   <button class="btn" onclick={() => changelog(v)}>Changelog</button>
-                  <button class="btn accent" disabled={busy || v.id === r.version_id} onclick={() => applyVersion(v.id, r.title)}>{v.id === r.version_id ? 'Current' : 'Use this'}</button>
+                  <button class="btn" disabled={busy || v.id === r.version_id} onclick={() => applyVersion(v.id, r.title)}>{v.id === r.version_id ? 'Current' : 'Use this'}</button>
                 </div>
               {:else}<div class="muted">Loading versions...</div>{/each}
               {#if log}<pre class="cl">{log}</pre>{/if}
@@ -282,13 +284,13 @@
   .drop{border:1px dashed var(--line2);border-radius:6px;padding:36px;text-align:center;display:flex;flex-direction:column;gap:10px;align-items:center}
   .item{display:flex;align-items:center;gap:14px;padding:10px 14px}
   .item.off{opacity:.55}
-  .btn.bad{border-color:#f87171;color:#f87171}
+  .btn.bad{border-color:var(--bad);color:var(--bad)}
   .tags{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px;align-items:center}
   .x{background:none;border:0;padding:0 0 0 4px;color:var(--mute);font-size:13px}
   .tagin{width:70px;background:none;border:0;border-bottom:1px solid var(--line2);padding:1px 2px;font-size:12px;color:var(--text)}
   .vers{padding:10px 14px;margin:-2px 0 4px 18px;display:flex;flex-direction:column;gap:8px}
   .vrow{display:flex;align-items:center;gap:10px}
-  .cl{margin:0;padding:10px;background:#09090a;border-radius:6px;font-size:12px;white-space:pre-wrap;max-height:160px;overflow:auto}
-  .link{background:none;border:0;padding:0;color:var(--accent);text-decoration:underline;font-size:12px}
-  .overlay{position:fixed;inset:0;left:232px;background:rgba(12,12,13,.86);border:2px dashed var(--accent);display:flex;align-items:center;justify-content:center;text-align:center;font-size:18px;z-index:40;pointer-events:none}
+  .cl{margin:0;padding:10px;background:var(--bg-sidebar);border-radius:6px;font-size:12px;white-space:pre-wrap;max-height:160px;overflow:auto}
+  .link{background:none;border:0;padding:0;color:var(--text-1);text-decoration:underline;font-size:12px}
+  .overlay{position:fixed;inset:0;left:240px;background:color-mix(in srgb,var(--bg-base) 88%,transparent);border:2px dashed var(--accent);display:flex;align-items:center;justify-content:center;text-align:center;font-size:18px;z-index:40;pointer-events:none}
 </style>

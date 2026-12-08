@@ -29,7 +29,20 @@ fn modrinth_name() -> String {
 #[derive(Debug, Deserialize)]
 struct SearchResponse {
     hits: Vec<Hit>,
+    #[serde(default)]
+    total_hits: u64,
 }
+
+/// One page of search results plus how many results exist in all.
+#[derive(Debug, Clone, Serialize)]
+pub struct Page {
+    pub hits: Vec<Hit>,
+    pub total: u64,
+}
+
+/// What Modrinth lets us sort by.
+pub const SORTS: [&str; 5] = ["relevance", "downloads", "follows", "newest", "updated"];
+pub const PAGE_SIZE: u32 = 20;
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct ProjectInfo {
@@ -127,7 +140,9 @@ impl Modrinth {
     }
 
     /// Search by type: "mod", "resourcepack", "shader" or "modpack". `loader` and `mc_version` are optional filters.
-    pub async fn search(&self, query: &str, project_type: &str, loader: Option<&str>, mc_version: Option<&str>) -> Result<Vec<Hit>> {
+    /// `sort` is one of [`SORTS`] (anything else means relevance); `page` starts at 0.
+    pub async fn search(&self, query: &str, project_type: &str, loader: Option<&str>, mc_version: Option<&str>, sort: &str, page: u32) -> Result<Page> {
+        let index = if SORTS.contains(&sort) { sort } else { "relevance" };
         let mut facets = vec![vec![format!("project_type:{project_type}")]];
         if let Some(l) = loader {
             facets.push(vec![format!("categories:{l}")]);
@@ -136,9 +151,18 @@ impl Modrinth {
             facets.push(vec![format!("versions:{v}")]);
         }
         let res: SearchResponse = self
-            .get("/search", &[("query", query.into()), ("limit", "20".into()), ("facets", serde_json::to_string(&facets)?)])
+            .get(
+                "/search",
+                &[
+                    ("query", query.into()),
+                    ("limit", PAGE_SIZE.to_string()),
+                    ("offset", (page.min(500) * PAGE_SIZE).to_string()),
+                    ("index", index.into()),
+                    ("facets", serde_json::to_string(&facets)?),
+                ],
+            )
             .await?;
-        Ok(res.hits)
+        Ok(Page { hits: res.hits, total: res.total_hits })
     }
 
     /// Works with an id or a slug.
@@ -254,8 +278,8 @@ mod tests {
     async fn live_search_and_versions() {
         let http = reqwest::Client::builder().user_agent(crate::USER_AGENT).build().unwrap();
         let m = Modrinth::new(http);
-        let hits = m.search("sodium", "mod", Some("fabric"), None).await.unwrap();
-        assert!(!hits.is_empty());
+        let page = m.search("sodium", "mod", Some("fabric"), None, "downloads", 0).await.unwrap();
+        assert!(!page.hits.is_empty() && page.total >= page.hits.len() as u64);
         let v = m.versions("sodium", Some("fabric"), "1.21.1").await.unwrap();
         assert!(!v.is_empty());
     }

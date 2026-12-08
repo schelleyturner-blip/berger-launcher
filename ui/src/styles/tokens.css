@@ -1,0 +1,50 @@
+/* Paper (light) and Charcoal (dark). Imported once, before any component CSS. */
+@font-face{font-family:'Geist';font-weight:400;font-style:normal;font-display:swap;src:url('../fonts/geist-sans-latin-400-normal.woff2') format('woff2')}
+@font-face{font-family:'Geist';font-weight:500;font-style:normal;font-display:swap;src:url('../fonts/geist-sans-latin-500-normal.woff2') format('woff2')}
+@font-face{font-family:'JetBrains Mono';font-weight:400;font-style:normal;font-display:swap;src:url('../fonts/jetbrains-mono-latin-400-normal.woff2') format('woff2')}
+
+:root,[data-theme='light']{
+  color-scheme:light;
+  --bg-base:#EAE8E3;--bg-sidebar:#E2DFD7;--bg-raised:#F4F2ED;--bg-overlay:#F9F8F5;--bg-input:#F9F8F5;
+  --bg-hover:rgb(24 24 23 / .05);--bg-selected:rgb(24 24 23 / .09);
+  --line-faint:rgb(24 24 23 / .08);--line:rgb(24 24 23 / .14);--line-strong:rgb(24 24 23 / .26);
+  --text-1:#181817;--text-2:#4E4C47;--text-3:#737069;
+  --btn-primary-bg:#181817;--btn-primary-fg:#F4F2ED;
+  --ok:#1F7A4C;--warn:#9A6715;--bad:#B83B32;--info:#2563EB;
+  --acc-l:.42;
+}
+[data-theme='dark']{
+  color-scheme:dark;
+  --bg-base:#181817;--bg-sidebar:#131312;--bg-raised:#21201F;--bg-overlay:#292826;--bg-input:#141413;
+  --bg-hover:rgb(234 232 227 / .05);--bg-selected:rgb(234 232 227 / .09);
+  --line-faint:rgb(234 232 227 / .07);--line:rgb(234 232 227 / .12);--line-strong:rgb(234 232 227 / .22);
+  --text-1:#EAE8E3;--text-2:#A3A098;--text-3:#75726B;
+  --btn-primary-bg:#EAE8E3;--btn-primary-fg:#181817;
+  --ok:#3ECF8E;--warn:#E0B062;--bad:#E0685F;--info:#5B9BF8;
+  --acc-l:.76;
+}
+
+:root{
+  /* Accent: a preset sets --accent-c and --accent-h. A custom color sets --accent directly. */
+  --accent-c:.012;--accent-h:260;
+  --accent:oklch(var(--acc-l) var(--accent-c) var(--accent-h));
+  --accent-ring:var(--accent);
+
+  --font-ui:'Geist','Inter Tight',system-ui,sans-serif;
+  --font-editorial:'Geist','Inter Tight',system-ui,sans-serif;
+  --font-mono:'JetBrains Mono',ui-monospace,monospace;
+
+  --s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:20px;--s6:24px;--s8:32px;
+  --r-ctl:4px;--r-panel:6px;--r-modal:8px;
+
+  --ease:cubic-bezier(.2,0,0,1);
+  --t-hover:120ms;--t-drawer:160ms;--t-dialog:200ms;
+  --scrim:rgb(0 0 0 / .45);
+
+  /* Older component names, so every screen follows the theme. */
+  --bg:var(--bg-base);--side:var(--bg-sidebar);--card:var(--bg-raised);--line2:var(--line-strong);
+  --text:var(--text-1);--mute:var(--text-2);--dim:var(--text-3);
+}
+@media (prefers-reduced-motion:reduce){:root{--t-hover:0ms;--t-drawer:0ms;--t-dialog:0ms}}
+
+.tnum{font-variant-numeric:tabular-nums}

@@ -56,6 +56,6 @@
   .row{display:flex;align-items:center;gap:12px;padding:9px 14px;background:var(--card);color:var(--text)}
   .row.on{border-color:var(--accent)}
   .empty{padding:28px;text-align:center;color:var(--mute)}
-  .log{margin:0;padding:12px;background:#09090a;border:1px solid var(--line);border-radius:6px;max-height:340px;overflow:auto;font:12px/1.5 'JetBrains Mono',ui-monospace,monospace;white-space:pre-wrap;word-break:break-all}
-  .find{padding:14px 16px;display:flex;flex-direction:column;gap:8px;border-color:var(--accent)}
+  .log{margin:0;padding:12px;background:var(--bg-sidebar);border:1px solid var(--line);border-radius:6px;max-height:340px;overflow:auto;font:12px/1.5 'JetBrains Mono',ui-monospace,monospace;white-space:pre-wrap;word-break:break-all}
+  .find{padding:14px 16px;display:flex;flex-direction:column;gap:8px;border-color:var(--line-strong)}
 </style>

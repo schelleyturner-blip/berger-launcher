@@ -14,7 +14,7 @@ use berger_core::{
     instance::Instance,
     java::JavaInfo,
     logs::{Finding, LogFile},
-    modrinth::{Hit, Version},
+    modrinth::Version,
     mrpack::PackReport,
     play::{Events, GameEvent},
     screens::Shot,
@@ -113,8 +113,21 @@ async fn mc_versions(core: Shared<'_>) -> Res<Vec<String>> {
 }
 
 #[tauri::command]
-async fn search_mods(core: Shared<'_>, query: String, project_type: String, loader: Option<String>, mc_version: Option<String>) -> Res<Vec<Hit>> {
-    core.modrinth.search(&query, &project_type, loader.as_deref(), mc_version.as_deref()).await.map_err(s)
+async fn search_mods(core: Shared<'_>, query: String, project_type: String, loader: Option<String>, mc_version: Option<String>, sort: Option<String>, page: Option<u32>) -> Res<berger_core::modrinth::Page> {
+    core.modrinth.search(&query, &project_type, loader.as_deref(), mc_version.as_deref(), sort.as_deref().unwrap_or("relevance"), page.unwrap_or(0)).await.map_err(s)
+}
+
+#[tauri::command]
+async fn pack_counts(core: Shared<'_>) -> Res<std::collections::HashMap<String, usize>> {
+    let dirs = core.dirs.clone();
+    tauri::async_runtime::spawn_blocking(move || berger_core::usage::mod_counts(&dirs)).await.map_err(s)
+}
+
+/// Walks the profiles folder, so it runs off the UI thread.
+#[tauri::command]
+async fn resource_summary(core: Shared<'_>) -> Res<berger_core::usage::Summary> {
+    let (dirs, settings) = (core.dirs.clone(), core.settings.get());
+    tauri::async_runtime::spawn_blocking(move || berger_core::usage::summary(&dirs, &settings)).await.map_err(s)
 }
 
 #[tauri::command]
@@ -580,6 +593,8 @@ fn main() {
             system_info,
             recommended_memory,
             detect_java,
+            resource_summary,
+            pack_counts,
             upgrade_check,
             launch,
             kill_game,

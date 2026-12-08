@@ -145,7 +145,10 @@ fn exe_name() -> &'static str {
 }
 
 fn probe(path: &Path, managed: bool) -> Option<JavaInfo> {
-    let out = std::process::Command::new(path).arg("-version").output().ok()?;
+    let mut cmd = std::process::Command::new(path);
+    cmd.arg("-version");
+    crate::hide_window(&mut cmd);
+    let out = cmd.output().ok()?;
     let text = String::from_utf8_lossy(&out.stderr).into_owned() + &String::from_utf8_lossy(&out.stdout);
     Some(JavaInfo { path: path.to_string_lossy().into_owned(), version: parse_version(&text)?, managed })
 }

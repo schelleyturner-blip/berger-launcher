@@ -218,7 +218,7 @@ mod tests {
         let d = prism(&root);
         let f = detect(&d).unwrap();
         assert_eq!((f.name.as_str(), f.mc_version.as_str(), f.loader.as_str(), f.mods), ("Cool Pack", "1.21.1", "fabric", 2));
-        assert_eq!(scan(&[root.clone()]).len(), 1);
+        assert_eq!(scan(std::slice::from_ref(&root)).len(), 1);
         assert!(detect(&root).is_none());
         let _ = fs::remove_dir_all(root);
     }

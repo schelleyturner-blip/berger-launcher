@@ -72,7 +72,7 @@
 
   {#if code}
     <div class="card box">
-      <div style="font-weight:600">Finish signing in</div>
+      <div style="font-weight:500">Finish signing in</div>
       <div class="muted">Open the Microsoft page and type this code. Berger notices when you are done.</div>
       <div class="mono big">{code.user_code}</div>
       <div style="display:flex;gap:8px">
@@ -85,7 +85,7 @@
 
   {#if accounts.list.length === 0 && !code}
     <div class="card box">
-      <div style="font-weight:600">Not signed in</div>
+      <div style="font-weight:500">Not signed in</div>
       <div class="muted">Sign in with the Microsoft account that owns Minecraft: Java Edition. Berger only stores the sign-in on this computer.</div>
       <div><button class="btn solid" onclick={start}>Sign in with Microsoft</button></div>
     </div>
@@ -113,7 +113,7 @@
         </div>
         <div style="display:flex;flex-direction:column;gap:10px;align-items:flex-start;flex:1">
           {#if pending}
-            <div style="font-weight:600">Preview of the new skin</div>
+            <div style="font-weight:500">Preview of the new skin</div>
             <div class="muted">Drag the model to turn it. Nothing changes until you upload.</div>
             <div style="display:flex;gap:10px;align-items:center">
               <span class="muted">Arms:</span>
@@ -141,9 +141,9 @@
 
 <style>
   .box{padding:16px;display:flex;flex-direction:column;gap:12px}
-  .big{font-size:34px;letter-spacing:.2em;font-weight:700;color:var(--accent)}
+  .big{font-size:34px;letter-spacing:.2em;font-weight:500;color:var(--text-1)}
   .row{display:flex;align-items:center;gap:14px;padding:10px 14px}
-  .head{width:32px;height:32px;border-radius:4px;background:var(--line);display:flex;align-items:center;justify-content:center;font-weight:600;text-transform:uppercase}
+  .head{width:32px;height:32px;border-radius:4px;background:var(--line);display:flex;align-items:center;justify-content:center;font-weight:500;text-transform:uppercase}
   .show{display:flex;gap:20px;align-items:center}
-  .overlay{position:fixed;inset:0;left:232px;background:rgba(12,12,13,.86);border:2px dashed var(--accent);display:flex;align-items:center;justify-content:center;font-size:18px;z-index:40;pointer-events:none}
+  .overlay{position:fixed;inset:0;left:240px;background:color-mix(in srgb,var(--bg-base) 88%,transparent);border:2px dashed var(--accent);display:flex;align-items:center;justify-content:center;font-size:18px;z-index:40;pointer-events:none}
 </style>

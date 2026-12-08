@@ -11,7 +11,7 @@
 </script>
 
 <div class="pop card" role="dialog" aria-label="Notifications">
-  <div class="label" style="padding:2px 4px 6px">UPDATES</div>
+  <div class="kicker" style="padding:2px 4px 6px">Updates</div>
   {#each notes.items as i (i.key)}
     <div class="it">
       <button class="body" onclick={() => act(i)}>
@@ -28,11 +28,11 @@
 </div>
 
 <style>
-  .pop{position:absolute;left:12px;top:64px;width:320px;z-index:45;padding:10px;background:#131315;box-shadow:0 12px 30px rgba(0,0,0,.5);display:flex;flex-direction:column;gap:4px}
+  .pop{position:absolute;left:56px;bottom:12px;width:320px;z-index:45;padding:10px;background:var(--bg-overlay);border-color:var(--line-strong);display:flex;flex-direction:column;gap:4px}
   .it{display:flex;gap:4px;align-items:flex-start;border-top:1px solid var(--line);padding:6px 0}
-  .body{flex:1;text-align:left;background:none;border:0;padding:2px 4px;display:flex;flex-direction:column;gap:3px;font-size:13px;color:var(--text)}
+  .body{flex:1;text-align:left;background:none;border:0;padding:2px 4px;display:flex;flex-direction:column;gap:3px;font-size:13px;color:var(--text-1)}
   .body .muted{font-size:12px}
-  .go{color:var(--accent);font-size:12px}
+  .go{color:var(--text-1);text-decoration:underline;font-size:12px}
   .x{background:none;border:0;color:var(--mute);font-size:16px;padding:0 6px}
   .foot{margin-top:4px;background:none;border:0;border-top:1px solid var(--line);padding:8px 4px 2px;text-align:left;color:var(--mute);font-size:12px}
 </style>

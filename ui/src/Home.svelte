@@ -1,6 +1,6 @@
 <script>
-  import { call, loaderLabel, onDrop, fmtTime } from './lib.js'
-  import { installs, games, say, play } from './store.svelte.js'
+  import { call, loaderLabel, onDrop, fmtTime, fmtDate } from './lib.js'
+  import { installs, games, say, play, notes, shell, packStatus, setBar } from './store.svelte.js'
   import Cover from './Cover.svelte'
   let { onopen, onupgrade, onaccount } = $props()
 
@@ -11,6 +11,12 @@
   let form = $state({ name: '', loader: 'fabric', mcVersion: '', shared: '' })
   let useShared = $state(false)
   let filter = $state('')
+  let search = $state('')
+  let onlyUpdates = $state(false)
+  let view = $state('grid')
+  try { view = localStorage.getItem('berger-home-view') || 'grid' } catch {}
+  const setView = (v) => { view = v; try { localStorage.setItem('berger-home-view', v) } catch {} }
+  let searchBox
   let incoming = $state(null) // a .mrpack that was dropped: { path, report }
   let others = $state(null) // instances found in other launchers, or a dropped instance folder
   let scanning = $state(false)
@@ -19,12 +25,15 @@
 
   const recent = $derived([...packs].filter((p) => p.last_played).sort((a, b) => b.last_played - a.last_played).slice(0, 3))
   const tags = $derived([...new Set(packs.flatMap((p) => p.tags ?? []))].sort())
-  const shown = $derived(packs.filter((p) => !filter || (p.tags ?? []).includes(filter)))
+  const updating = $derived(new Set(notes.items.filter((n) => n.kind === 'mods').map((n) => n.pack)))
+  const shown = $derived(packs.filter((p) => (!filter || (p.tags ?? []).includes(filter)) && (!onlyUpdates || updating.has(p.id)) && p.name.toLowerCase().includes(search.trim().toLowerCase())))
+  const filtering = $derived(!!(filter || onlyUpdates || search.trim()))
 
   async function load() {
     try { packs = await call('list_instances') } catch (e) { say(String(e), true) }
   }
   load()
+  $effect(() => { setBar('home', { utility: [{ label: scanning ? 'Looking...' : 'Import', disabled: scanning, run: findOthers }], primary: { label: 'New Pack', run: openForm } }) })
   // Reload the list when a download starts or finishes so the Ready chip is right.
   $effect(() => { Object.values(installs).map((e) => e.state).join(); load() })
   $effect(() => { Object.values(games.running).join(); load() })
@@ -93,22 +102,34 @@
 </script>
 
 <section class="page">
-  <div style="display:flex;justify-content:space-between;align-items:center">
+  <div class="titlebar">
     <h1>Home</h1>
-    <div style="display:flex;gap:8px">
-      <button class="btn" onclick={findOthers} disabled={scanning}>{scanning ? 'Looking...' : 'Import'}</button>
-      <button class="btn light" onclick={openForm}>+ New pack</button>
+    <div class="seg2" role="group" aria-label="Layout">
+      <button class:on={view === 'grid'} aria-pressed={view === 'grid'} onclick={() => setView('grid')}>Grid</button>
+      <button class:on={view === 'table'} aria-pressed={view === 'table'} onclick={() => setView('table')}>Table</button>
+    </div>
+  </div>
+
+  <div class="fbar">
+    <label class="find"><span class="sr">Filter packs</span>
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-4-4" /></svg>
+      <input bind:this={searchBox} placeholder="Filter packs" bind:value={search} />
+      <kbd>Ctrl K</kbd>
+    </label>
+    <div class="chips">
+      <button class="chip" class:on={onlyUpdates} aria-pressed={onlyUpdates} onclick={() => (onlyUpdates = !onlyUpdates)}>Pending updates <span class="tnum">{updating.size}</span></button>
+      {#each tags as t}<button class="chip" class:on={filter === t} aria-pressed={filter === t} onclick={() => (filter = filter === t ? '' : t)}>{t}</button>{/each}
     </div>
   </div>
 
   {#if others?.length}
     <div class="card form col">
-      <div style="display:flex;justify-content:space-between;align-items:center"><div style="font-weight:600">Import from another launcher</div><button class="btn" onclick={() => (others = null)}>Close</button></div>
+      <div style="display:flex;justify-content:space-between;align-items:center"><div style="font-weight:500">Import from another launcher</div><button class="btn" onclick={() => (others = null)}>Close</button></div>
       <div class="muted" style="font-size:13px">Berger copies the mods, config, worlds, resource packs and settings. The original stays exactly as it is. You can also drop an instance folder on this window.</div>
       {#each others as f (f.path)}
         <div class="line other">
           <div style="flex:1;min-width:0"><b>{f.name}</b> <span class="muted mono" style="font-size:12px">{loaderLabel[f.loader] ?? f.loader} {f.mc_version} · {f.mods} {f.mods === 1 ? 'mod' : 'mods'} · {f.source}</span></div>
-          <button class="btn accent" onclick={() => importOther(f)}>Import</button>
+          <button class="btn" onclick={() => importOther(f)}>Import</button>
         </div>
       {/each}
     </div>
@@ -116,11 +137,11 @@
 
   {#if incoming}
     <div class="card form col">
-      <div style="font-weight:600">Import {incoming.report.name} {incoming.report.version}</div>
+      <div style="font-weight:500">Import {incoming.report.name} {incoming.report.version}</div>
       <div class="muted">{loaderLabel[incoming.report.loader] ?? incoming.report.loader} {incoming.report.mc_version} · {incoming.report.files} mods and files to download · {incoming.report.overrides} config files</div>
       {#each incoming.report.problems as pr}<div class="err">{pr}</div>{/each}
       <div style="display:flex;gap:8px">
-        <button class="btn solid" disabled={incoming.report.problems.length > 0} onclick={doImport}>Import</button>
+        <button class="btn primary" disabled={incoming.report.problems.length > 0} onclick={doImport}>Import</button>
         <button class="btn" onclick={() => (incoming = null)}>Cancel</button>
       </div>
     </div>
@@ -139,98 +160,145 @@
           {#if useShared}<input class="in" list="shared" placeholder="Folder name" aria-label="Shared mods folder name" bind:value={form.shared} /><datalist id="shared">{#each shared as s}<option value={s}></option>{/each}</datalist>{/if}
         </label>
       {/if}
-      <div class="line"><button class="btn solid">Create</button><button type="button" class="btn" onclick={() => (adding = false)}>Cancel</button></div>
+      <div class="line"><button class="btn primary">Create</button><button type="button" class="btn" onclick={() => (adding = false)}>Cancel</button></div>
     </form>
   {/if}
 
-  {#if recent.length && packs.length > 1}
+  {#if recent.length && packs.length > 1 && !filtering}
     <div>
-      <div class="label" style="margin-bottom:8px">JUMP BACK IN</div>
+      <div class="kicker" style="margin-bottom:8px">Jump back in</div>
       <div class="strip">
         {#each recent as p (p.id)}
-          <button class="card jump" onclick={() => onopen(p)}><b>{p.name}</b><span class="muted mono" style="font-size:12px">{loaderLabel[p.loader] ?? p.loader} {p.mc_version} · {fmtTime(p.playtime_secs ?? 0)}</span></button>
+          <button class="jump" onclick={() => onopen(p)}>
+            <span class="sdot {packStatus(p) === 'idle' ? '' : packStatus(p)}"></span>
+            <span class="jn">{p.name}</span>
+            <span class="meta tnum">{loaderLabel[p.loader] ?? p.loader} {p.mc_version} · {fmtTime(p.playtime_secs ?? 0)}</span>
+          </button>
         {/each}
       </div>
     </div>
   {/if}
 
-  {#if tags.length}
-    <div class="line" style="flex-wrap:wrap">
-      <button class="chip tag" class:accent={!filter} onclick={() => (filter = '')}>All</button>
-      {#each tags as t}<button class="chip tag" class:accent={filter === t} onclick={() => (filter = filter === t ? '' : t)}>{t}</button>{/each}
-    </div>
-  {/if}
-
   {#if packs.length === 0 && !adding}
     <div class="card empty">
-      <div style="font-weight:600">No packs yet</div>
+      <div style="font-weight:500;font-size:15px">No packs yet</div>
       <div class="muted">A pack is its own Minecraft setup with its own mods, shaders and worlds. Berger downloads the game for it. Have a .mrpack file, or a pack in another launcher? Drop it here, or press Import.</div>
-      <button class="btn solid" onclick={openForm}>Create a pack</button>
+      <button class="btn primary lg" onclick={openForm}>Create a pack</button>
     </div>
+  {:else if shown.length === 0}
+    <div class="muted">No packs match. Clear the filters above to see them all.</div>
   {/if}
 
-  <div class="grid">
-    {#each shown as p (p.id)}
-      {@const e = installs[p.id]}
-      {@const ready = p.ready || e?.state === 'done'}
-      <div class="card pack">
-        <div class="covw"><Cover pack={p} height={92} radius={5} /></div>
-        <button class="open" onclick={() => onopen(p)} aria-label="Open {p.name}">
-          <div class="mono badge">{p.name[0]}</div>
-          <div style="flex:1;min-width:0">
-            <div style="font-size:15px;font-weight:600">{p.name}</div>
-            <div class="mono muted" style="font-size:12px;margin-top:3px">{loaderLabel[p.loader] ?? p.loader} {p.mc_version}</div>
+  {#snippet action(p, e, ready)}
+    {#if games.running[p.id]}
+      <button class="btn lg play" onclick={() => call('kill_game', { id: p.id })}>Stop</button>
+    {:else if e?.state === 'error'}
+      <button class="btn lg play" onclick={() => call('install_game', { id: p.id })}>Retry</button>
+    {:else if ready}
+      <button class="btn primary lg play" onclick={() => play(p, onaccount)}>
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l13 8-13 8z" /></svg>Play
+      </button>
+    {:else if e?.state === 'running'}
+      <button class="btn lg play" disabled>Downloading</button>
+    {:else}
+      <button class="btn lg play" onclick={() => call('install_game', { id: p.id })}>Download</button>
+    {/if}
+  {/snippet}
+
+  {#if view === 'grid'}
+    <div class="grid">
+      {#each shown as p (p.id)}
+        {@const e = installs[p.id]}
+        {@const ready = p.ready || e?.state === 'done'}
+        {@const st = packStatus(p)}
+        <article class="pack {st}">
+          <button class="thumb" onclick={() => onopen(p)} aria-label="Open {p.name}"><Cover pack={p} /></button>
+          <div class="pbody">
+            <div class="trow">
+              <button class="title" onclick={() => onopen(p)}>{p.name}</button>
+              <button class="star" class:on={p.favorite} aria-label="Pin {p.name}" aria-pressed={p.favorite} onclick={() => fav(p)}>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill={p.favorite ? 'currentColor' : 'none'} stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 16.8 6.6 19.7l1.1-6.1L3.2 9.4l6.1-.8z" /></svg>
+              </button>
+            </div>
+            <div class="meta tnum">{shell.counts[p.id] ?? 0} mods · {loaderLabel[p.loader] ?? p.loader} {p.mc_version}</div>
+            {#if e?.state === 'running'}
+              <div class="meta tnum" style="display:flex;justify-content:space-between"><span>Downloading: {e.stage}</span><span>{e.done}/{e.total}</span></div>
+              <div class="bar"><i style="width:{pct(e)}%"></i></div>
+            {:else if e?.state === 'error'}<div class="err" style="font-size:12px">Download failed</div>
+            {:else if updating.has(p.id)}<div class="meta" style="display:flex;align-items:center;gap:8px"><span class="sdot warn"></span>Updates waiting</div>
+            {:else if !ready}<div class="meta">Needs download</div>
+            {:else if p.playtime_secs}<div class="meta tnum">{fmtTime(p.playtime_secs)} played</div>
+            {:else}<div class="meta">Not played yet</div>{/if}
+            {@render action(p, e, ready)}
           </div>
-        </button>
-        <button class="star" class:on={p.favorite} aria-label="Pin {p.name}" aria-pressed={p.favorite} onclick={() => fav(p)}>★</button>
-        <div class="state">
-          {#if e?.state === 'running'}
-            <div style="display:flex;justify-content:space-between;font-size:12px"><span>Downloading: {e.stage}</span><span class="muted">{e.done}/{e.total}</span></div>
-            <div class="bar"><i style="width:{pct(e)}%"></i></div>
-          {:else if e?.state === 'error'}
-            <span class="chip bad">Download failed</span><button class="btn" onclick={() => call('install_game', { id: p.id })}>Retry</button>
-          {:else if games.running[p.id]}
-            <span class="chip accent">Playing</span>
-          {:else if ready}
-            <span class="chip accent">Ready</span>{#if p.playtime_secs}<span class="muted" style="font-size:12px">{fmtTime(p.playtime_secs)}</span>{/if}
-          {:else}
-            <span class="chip">Needs download</span><button class="btn" onclick={() => call('install_game', { id: p.id })}>Download</button>
-          {/if}
+        </article>
+      {/each}
+    </div>
+  {:else if shown.length}
+    <div class="table panel" role="table" aria-label="Packs">
+      <div class="trh kicker" role="row"><span></span><span>Pack</span><span>Loader</span><span class="r">Mods</span><span>Last played</span><span class="r">Played</span><span></span></div>
+      {#each shown as p (p.id)}
+        {@const e = installs[p.id]}
+        {@const ready = p.ready || e?.state === 'done'}
+        {@const st = packStatus(p)}
+        <div class="tr" role="row">
+          <span class="sdot {st === 'idle' ? '' : st}" title={st === 'ok' ? 'Healthy' : st === 'warn' ? 'Update available' : st === 'bad' ? 'Needs attention' : 'Not launched yet'}></span>
+          <button class="title" onclick={() => onopen(p)}>{p.name}</button>
+          <span class="meta tnum">{loaderLabel[p.loader] ?? p.loader} {p.mc_version}</span>
+          <span class="r tnum">{shell.counts[p.id] ?? 0}</span>
+          <span class="meta tnum">{p.last_played ? fmtDate(p.last_played) : 'Never'}</span>
+          <span class="r meta tnum">{p.playtime_secs ? fmtTime(p.playtime_secs) : ''}</span>
+          {@render action(p, e, ready)}
         </div>
-        <div style="display:flex;gap:8px">
-          {#if games.running[p.id]}
-            <button class="btn" style="flex:1" onclick={() => call('kill_game', { id: p.id })}>Stop</button>
-          {:else}
-            <button class="btn solid" style="flex:1" disabled={!ready} onclick={() => play(p, onaccount)}>Play</button>
-          {/if}
-          <button class="btn" onclick={() => onopen(p)}>Open</button>
-          <button class="btn" onclick={() => onupgrade(p)}>Upgrade</button>
-        </div>
-      </div>
-    {/each}
-  </div>
+      {/each}
+    </div>
+  {/if}
 </section>
 
 {#if over}<div class="overlay"><div><b>Drop a .mrpack or an instance folder to import it</b></div></div>{/if}
 
 <style>
-  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px}
-  .pack{padding:14px;display:grid;grid-template-columns:1fr auto;gap:12px;align-content:start}
-  .open{display:flex;align-items:center;gap:12px;background:none;border:0;text-align:left;padding:0;min-width:0}
-  .badge{width:40px;height:40px;border:1px solid var(--line2);border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:16px;color:#a1a1a6}
-  .star{background:none;border:0;font-size:16px;color:var(--line2)}
-  .star.on{color:var(--accent)}
-  .state{grid-column:1/-1;display:flex;flex-direction:column;gap:6px;min-height:26px}
-  .state:has(.chip){flex-direction:row;align-items:center;justify-content:space-between}
-  .pack > div:last-child,.covw{grid-column:1/-1}
+  .titlebar{display:flex;justify-content:space-between;align-items:center}
+  .seg2{display:flex;border:1px solid var(--line-strong);border-radius:var(--r-ctl);overflow:hidden}
+  .seg2 button{height:26px;padding:0 12px;background:none;border:0;color:var(--text-2)}
+  .seg2 button+button{border-left:1px solid var(--line-strong)}
+  .seg2 button.on{background:var(--bg-selected);color:var(--text-1)}
+  .fbar{display:flex;flex-direction:column;gap:8px}
+  .find{display:flex;align-items:center;gap:8px;height:36px;padding:0 12px;background:var(--bg-input);border:1px solid var(--line-strong);border-radius:var(--r-ctl);color:var(--text-3)}
+  .find:focus-within{outline:2px solid var(--accent-ring);outline-offset:2px}
+  .find input{flex:1;border:0;background:none;height:100%;outline:0;color:var(--text-1);cursor:text}
+  kbd{font:400 11px var(--font-mono);color:var(--text-3);border:1px solid var(--line);border-radius:var(--r-ctl);padding:0 6px;line-height:18px}
+  .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+  .chips{display:flex;gap:8px;flex-wrap:wrap}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(256px,1fr));gap:16px}
+  .pack{position:relative;display:flex;flex-direction:column;background:var(--bg-raised);border:1px solid var(--line);border-radius:var(--r-panel);overflow:hidden;transition:border-color var(--t-hover) var(--ease)}
+  .pack:hover{border-color:var(--line-strong)}
+  .pack::before{content:'';position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--line-strong);z-index:1}
+  .pack.ok::before{background:var(--ok)}.pack.warn::before{background:var(--warn)}.pack.bad::before{background:var(--bad)}
+  .thumb{display:block;padding:0;border:0;background:none;border-bottom:1px solid var(--line)}
+  .pbody{display:flex;flex-direction:column;gap:4px;padding:12px 12px 12px 16px}
+  .trow{display:flex;align-items:center;justify-content:space-between;gap:8px}
+  .title{background:none;border:0;padding:0;text-align:left;font-size:15px;line-height:20px;font-weight:500;color:var(--text-1);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .title:hover{text-decoration:underline}
+  .star{background:none;border:0;padding:2px;color:var(--text-3);display:flex}
+  .star.on,.star:hover{color:var(--text-1)}
+  .play{margin-top:8px;width:100%}
+  .strip{display:flex;gap:8px;overflow-x:auto;padding-bottom:2px}
+  .jump{display:flex;align-items:center;gap:8px;height:36px;padding:0 12px;flex-shrink:0;background:var(--bg-raised);border:1px solid var(--line);border-radius:var(--r-panel);color:var(--text-1);transition:border-color var(--t-hover) var(--ease)}
+  .jump:hover{border-color:var(--line-strong)}
+  .jn{font-weight:500}
+  .table{overflow:hidden}
+  .trh,.tr{display:grid;grid-template-columns:16px minmax(0,2fr) minmax(0,1.2fr) 56px minmax(0,1fr) 88px 96px;gap:12px;align-items:center;padding:0 16px}
+  .trh{height:32px;border-bottom:1px solid var(--line)}
+  .tr{height:44px;border-bottom:1px solid var(--line-faint)}
+  .tr:last-child{border-bottom:0}
+  .tr:hover{background:var(--bg-hover)}
+  .tr .play{margin:0;height:28px}
+  .r{text-align:right}
   .other{padding:6px 0;border-top:1px solid var(--line)}
-  .form{display:flex;gap:10px;padding:14px}
+  .form{display:flex;gap:12px;padding:16px}
   .form.col{flex-direction:column}
-  .line{display:flex;gap:10px;align-items:center}
-  .empty{padding:28px;display:flex;flex-direction:column;align-items:flex-start;gap:10px}
-  .strip{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
-  .jump{padding:12px 14px;display:flex;flex-direction:column;gap:4px;text-align:left;color:var(--text)}
-  .jump:hover{border-color:var(--accent)}
-  .tag{background:none;cursor:pointer}
-  .overlay{position:fixed;inset:0;left:232px;background:rgba(12,12,13,.86);border:2px dashed var(--accent);display:flex;align-items:center;justify-content:center;font-size:18px;z-index:40;pointer-events:none}
+  .line{display:flex;gap:12px;align-items:center}
+  .empty{padding:24px;display:flex;flex-direction:column;align-items:flex-start;gap:12px}
+  .overlay{position:fixed;inset:0;left:240px;background:color-mix(in srgb,var(--bg-base) 88%,transparent);border:2px dashed var(--accent);display:flex;align-items:center;justify-content:center;font-size:15px;z-index:40;pointer-events:none}
 </style>

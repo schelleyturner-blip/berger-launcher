@@ -44,5 +44,5 @@
 <style>
   .row{display:flex;align-items:center;gap:14px;padding:10px 14px}
   .empty{padding:28px;text-align:center;color:var(--mute)}
-  .btn.bad{border-color:#f87171;color:#f87171}
+  .btn.bad{border-color:var(--bad);color:var(--bad)}
 </style>

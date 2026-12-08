@@ -25,6 +25,7 @@ pub mod play;
 pub mod screens;
 pub mod settings;
 pub mod upgrade;
+pub mod usage;
 
 use std::path::{Path, PathBuf};
 
@@ -561,7 +562,7 @@ mod tests {
         let report = download::quiet();
         is_send(core.install_game("x", &report));
         is_send(core.install_project("x", "sodium", content::Kind::Mod));
-        is_send(core.modrinth.search("q", "mod", None, None));
+        is_send(core.modrinth.search("q", "mod", None, None, "relevance", 0));
         is_send(core.mojang.manifest());
         is_send(core.scan_updates());
         is_send(core.app_update());

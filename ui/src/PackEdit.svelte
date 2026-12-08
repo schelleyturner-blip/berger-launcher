@@ -79,7 +79,7 @@
   <div class="field col">
     <div><div class="name">Cover</div><div class="hint">Shown on Home. Any picture is cropped to fit.</div></div>
     <div class="cover-row">
-      <div style="width:200px"><Cover {pack} height={112} /></div>
+      <div style="width:200px"><Cover {pack} height={112} radius={4} /></div>
       <div style="display:flex;flex-direction:column;gap:8px;align-items:flex-start">
         <button class="btn" onclick={pick}>{picking ? 'Hide screenshots' : 'Use a screenshot'}</button>
         <button class="btn" class:accent={armed} onclick={() => (armed = !armed)}>{armed ? 'Now drop a picture here...' : 'Choose a picture'}</button>

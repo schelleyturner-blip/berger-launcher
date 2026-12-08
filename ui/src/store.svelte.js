@@ -97,3 +97,27 @@ export function dismiss(item) {
   keep()
   notes.items = notes.items.filter((i) => i.key !== item.key)
 }
+
+// What the shell shows around the screens: mod counts per pack, the disk summary, and the actions in the top bar.
+export const shell = $state({ counts: {}, summary: null })
+export async function loadShell(withSummary = true) {
+  shell.counts = (await call('pack_counts').catch(() => ({}))) ?? {}
+  if (withSummary) shell.summary = (await call('resource_summary').catch(() => null)) ?? null
+}
+export const prefs = $state({ theme: 'light', accent: 'graphite' })
+
+// The top bar has room for a few small buttons and one main action. The screen that owns them sets them.
+export const bar = $state({ owner: '', utility: [], primary: null })
+export function setBar(owner, v = {}) {
+  bar.owner = owner
+  bar.utility = v.utility ?? []
+  bar.primary = v.primary ?? null
+}
+
+// One colour for each pack: broken, update waiting, healthy, or never launched.
+export function packStatus(p) {
+  if (installs[p.id]?.state === 'error') return 'bad'
+  if (notes.items.some((n) => n.kind === 'mods' && n.pack === p.id)) return 'warn'
+  if (p.ready && p.last_played) return 'ok'
+  return 'idle'
+}

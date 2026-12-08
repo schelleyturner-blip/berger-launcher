@@ -1,11 +1,12 @@
 <script>
   import { call, onDrop, loaderLabel, kinds, fmtSize, fmtTime } from './lib.js'
-  import { installs, games, say, play, ui, setBar } from './store.svelte.js'
+  import { installs, games, say, play, ui, setBar, activeAccount } from './store.svelte.js'
   import Cover from './Cover.svelte'
   import PackEdit from './PackEdit.svelte'
   import Toggle from './Toggle.svelte'
   import TrustDot from './TrustDot.svelte'
   import Audit from './Audit.svelte'
+  import FrameCost from './FrameCost.svelte'
   import Memory from './Memory.svelte'
   import Jvm from './Jvm.svelte'
   import JavaPick from './JavaPick.svelte'
@@ -49,6 +50,7 @@
   let auditBusy = $state(false)
   let auditFocus = $state(null)
   let auditRun = 0
+  let frameOpen = $state(false)
   const trust = $derived(Object.fromEntries((report?.entries ?? []).map((e) => [e.name, e])))
   const toReview = $derived((report?.entries ?? []).filter((e) => e.trust === 'flagged' && e.enabled))
 
@@ -90,7 +92,7 @@
   $effect(() => {
     let off
     onDrop(async (e) => {
-      if (ui.coverDrop) return
+      if (ui.coverDrop || ui.frameDrop) return
       if (e.type === 'enter' || e.type === 'over') over = true
       else if (e.type === 'leave') over = false
       else if (e.type === 'drop') {
@@ -169,7 +171,7 @@
   // Play is the one main action, so it lives in the top bar.
   $effect(() => {
     setBar('pack', {
-      utility: [{ label: 'Audit Mods', run: () => (auditOpen ? (auditOpen = false) : openAudit()) }, { label: 'Upgrade', run: () => onupgrade(pack) }, { label: 'Export', run: exportPack }],
+      utility: [{ label: 'Audit Mods', run: () => (auditOpen ? (auditOpen = false) : openAudit()) }, { label: 'Frame Cost', run: () => (frameOpen = !frameOpen) }, { label: 'Upgrade', run: () => onupgrade(pack) }, { label: 'Export', run: exportPack }],
       primary: running ? { label: 'Stop', run: () => call('kill_game', { id: pack.id }) } : { label: 'Play', disabled: !ready, run: () => play(pack, onaccount) }
     })
   })
@@ -222,6 +224,10 @@
 
   {#if auditOpen}
     <Audit {pack} {report} busy={auditBusy} focus={auditFocus} onrun={audit} onclose={() => (auditOpen = false)} onchanged={load} />
+  {/if}
+
+  {#if frameOpen}
+    <FrameCost {pack} accountId={activeAccount()?.id ?? null} onclose={() => (frameOpen = false)} />
   {/if}
 
   <div class="tabs">
@@ -314,7 +320,7 @@
   {/if}
 </section>
 
-{#if over && content.includes(tab) && !ui.coverDrop}
+{#if over && content.includes(tab) && !ui.coverDrop && !ui.frameDrop}
   <div class="overlay"><div><b>Drop to add to {pack.name}</b><div class="muted">Mods, resource packs, shaders and worlds go in the right folder.</div></div></div>
 {/if}
 

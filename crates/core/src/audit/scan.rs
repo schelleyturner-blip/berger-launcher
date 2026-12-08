@@ -316,7 +316,7 @@ pub fn scan(data: &[u8], budget: Duration) -> Scan {
     out
 }
 
-fn mod_id(loader: &str, buf: &[u8]) -> Option<String> {
+pub(crate) fn mod_id(loader: &str, buf: &[u8]) -> Option<String> {
     let text = std::str::from_utf8(buf).ok()?;
     match loader {
         "fabric" => serde_json::from_str::<serde_json::Value>(text).ok()?.get("id")?.as_str().map(String::from),

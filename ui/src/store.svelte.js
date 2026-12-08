@@ -65,7 +65,7 @@ export async function loadCover(p, force = false) {
   covers[p.id] = (await call('cover_data', { id: p.id }).catch(() => null)) ?? null
 }
 // Set while someone is choosing a cover, so a dropped picture becomes the cover instead of a pack file.
-export const ui = $state({ coverDrop: false })
+export const ui = $state({ coverDrop: false, frameDrop: false })
 
 // Update notices. Mod updates in your packs, and a newer Berger version. Both can be turned off in Settings.
 export const notes = $state({ items: [], open: false })

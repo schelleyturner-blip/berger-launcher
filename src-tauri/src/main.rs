@@ -19,7 +19,7 @@ use berger_core::{
     play::{Events, GameEvent},
     screens::Shot,
     settings::{self, Overrides, Settings},
-    upgrade, Core, PackUpdates,
+    framecost, upgrade, Core, PackUpdates,
 };
 use serde::Serialize;
 use std::{path::PathBuf, sync::Arc};
@@ -77,7 +77,10 @@ fn start_install(app: AppHandle, core: Arc<Core>, id: String, job: Job) {
 
 #[tauri::command]
 fn list_instances(core: Shared) -> Res<Vec<Instance>> {
-    core.instances.list().map_err(s)
+    let mut all = core.instances.list().map_err(s)?;
+    // A benchmark copy exists for a few minutes and is deleted. It is not one of the person's packs.
+    all.retain(|i| core.instances.dir(&i.id).map(|d| !framecost::bench::is_flagged(&d)).unwrap_or(true));
+    Ok(all)
 }
 
 /// Makes the pack, then starts downloading its game files in the background.
@@ -294,6 +297,58 @@ fn upgrade_report(core: Shared, new_id: String) -> Option<upgrade::run::UpgradeR
 #[tauri::command]
 async fn upgrade_test_launch(core: Shared<'_>, new_id: String, account: Option<String>, secs: Option<u64>) -> Res<upgrade::run::TestLaunch> {
     upgrade::run::test_launch(core.inner(), &new_id, account.as_deref(), secs.unwrap_or(120).clamp(10, 120)).await.map_err(s)
+}
+
+// ---- Frame cost (Phase 4) ----
+
+/// Reads a Spark export (or a Minecraft debug report) the person dropped or chose. Nothing is written to the pack.
+#[tauri::command]
+async fn tick_import_file(core: Shared<'_>, id: String, path: String, thread: Option<String>) -> Res<framecost::tick::TickReport> {
+    let c = core.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || framecost::tick::import_file(&c, &id, &PathBuf::from(path), thread.as_deref())).await.map_err(s)?.map_err(s)
+}
+
+/// Fetches a Spark link once, keeps it, and reads it. This is the only frame cost call that uses the network.
+#[tauri::command]
+async fn tick_import_link(core: Shared<'_>, id: String, link: String, thread: Option<String>) -> Res<framecost::tick::TickReport> {
+    framecost::tick::import_link(&core, &id, &link, thread.as_deref(), "https://spark.lucko.me").await.map_err(s)
+}
+
+#[tauri::command]
+fn tick_latest(core: Shared, id: String) -> Option<framecost::tick::TickReport> {
+    framecost::tick::latest(&core, &id)
+}
+
+#[tauri::command]
+fn bench_probe_status(core: Shared, id: String) -> Res<framecost::bench::ProbeStatus> {
+    framecost::bench::probe_status(&core, &id).map_err(s)
+}
+
+#[tauri::command]
+async fn bench_worlds(core: Shared<'_>, id: String) -> Res<Vec<String>> {
+    let c = core.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || framecost::bench::worlds(&c, &id)).await.map_err(s)?.map_err(s)
+}
+
+/// Copies the pack, measures the copy, deletes the copy. Progress comes as "frame-cost-bench" events.
+#[tauri::command]
+async fn bench_run(app: AppHandle, core: Shared<'_>, id: String, world: String, account: Option<String>, render_distance: Option<u32>, isolate: Vec<String>) -> Res<framecost::bench::Outcome> {
+    let notify: framecost::bench::Notify = Arc::new(move |e| {
+        let _ = app.emit("frame-cost-bench", e);
+    });
+    let req = framecost::bench::Request { id, world, account, render_distance: render_distance.unwrap_or(12), isolate, run_timeout_secs: None, poll_ms: None, passes: None, pass_seconds: None };
+    framecost::bench::run(core.inner(), &framecost::bench::Live, req, notify, Arc::new(std::sync::atomic::AtomicBool::new(false))).await.map_err(s)
+}
+
+/// Stops the game, if it is running, and removes the copy.
+#[tauri::command]
+fn bench_cancel(core: Shared, id: String) -> bool {
+    framecost::bench::cancel(&core, &id)
+}
+
+#[tauri::command]
+fn bench_latest(core: Shared, id: String) -> Option<framecost::bench::BenchReport> {
+    framecost::bench::latest(&core, &id)
 }
 
 // ---- Playing ----
@@ -673,6 +728,14 @@ fn main() {
             upgrade_report,
             upgrade_test_launch,
             export_upgrade_plan,
+            tick_import_file,
+            tick_import_link,
+            tick_latest,
+            bench_probe_status,
+            bench_worlds,
+            bench_run,
+            bench_cancel,
+            bench_latest,
             launch,
             kill_game,
             running_games,

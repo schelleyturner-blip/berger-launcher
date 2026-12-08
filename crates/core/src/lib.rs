@@ -7,6 +7,7 @@ pub mod backup;
 pub mod content;
 pub mod cover;
 pub mod download;
+pub mod framecost;
 pub mod game;
 pub mod hardware;
 pub mod health;
@@ -87,7 +88,7 @@ impl Core {
         // Anything left here is a half-written file from a run that was interrupted.
         let _ = std::fs::remove_dir_all(dirs.tmp());
         let http = reqwest::Client::builder().user_agent(USER_AGENT).build()?;
-        Ok(Self {
+        let core = Self {
             instances: instance::Store::open(dirs.profiles())?,
             modrinth: modrinth::Modrinth::new(http.clone()),
             mojang: mojang::Mojang::new(http.clone()),
@@ -96,7 +97,10 @@ impl Core {
             running: Default::default(),
             http,
             dirs,
-        })
+        };
+        // A benchmark copy left behind by a crash is only ever Berger's own scratch pack.
+        framecost::bench::sweep_scratch(&core);
+        Ok(core)
     }
 
     /// Download everything a pack needs, then mark it ready.
@@ -572,6 +576,11 @@ mod tests {
         is_send(upgrade::preview::preview(&core, "x", "1.21.4", Default::default(), &|_| {}));
         let notify: upgrade::run::Notify = std::sync::Arc::new(|_| {});
         is_send(upgrade::run::run(&core, &upgrade::run::Live, upgrade::run::Request { id: "x".into(), target: "1.21.4".into(), options: Default::default() }, notify, std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false))));
+        is_send(framecost::tick::import_link(&core, "x", "https://spark.lucko.me/abc123", None, "http://127.0.0.1:1"));
+        let bn: framecost::bench::Notify = std::sync::Arc::new(|_| {});
+        let breq = framecost::bench::Request { id: "x".into(), world: "w".into(), account: None, render_distance: 12, isolate: vec![], run_timeout_secs: None, poll_ms: None, passes: None, pass_seconds: None };
+        let shared_core = std::sync::Arc::new(Core::at(std::env::temp_dir().join(format!("berger-core3-{}", std::process::id()))).unwrap());
+        is_send(framecost::bench::run(&shared_core, &framecost::bench::Live, breq, bn, std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false))));
         let rep2 = download::quiet();
         is_send(core.finish_import("x", std::path::Path::new("x"), &rep2));
         let ev: play::Events = std::sync::Arc::new(|_| {});

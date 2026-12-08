@@ -170,7 +170,56 @@ const mock = {
   scan_updates: () => [{ id: 'survival', name: 'Survival+', updates: [{ project_id: 'a', title: 'Sodium', from: '0.6.1', to: '0.6.2', version_id: 'v9', version_type: 'release' }, { project_id: 'l', title: 'Lithium', from: '0.14.3', to: '0.14.4', version_id: 'v8', version_type: 'release' }] }],
   app_update: () => ({ version: '0.2.0', url: 'https://github.com/schelleyturner-blip/berger-launcher/releases/tag/v0.2.0' }),
   skin_file_data: () => SKIN,
+  tick_latest: () => (typeof window !== 'undefined' && window.__fc === 'empty' ? null : fcTick()),
+  tick_import_file: ({ thread }) => fcTick(thread),
+  tick_import_link: ({ thread }) => fcTick(thread),
+  bench_latest: () => (typeof window !== 'undefined' && (window.__fc === 'empty' || window.__fc === 'nobench') ? null : fcBench()),
+  bench_probe_status: () => (typeof window !== 'undefined' && window.__fc === 'empty' ? { installed: false, path: 'C:\\Users\\you\\AppData\\Roaming\\berger-launcher\\probe\\berger-probe-fabric.jar', blocked: null } : { installed: true, path: '', blocked: null }),
+  bench_worlds: () => ['Creative Build', 'Survival Main'],
+  bench_run: ({ id }) => mockBench(id),
+  bench_cancel: () => { if (typeof window !== 'undefined') window.__cancelled = true; return true },
   detect_java: () => [{ path: 'C:\\Program Files\\Eclipse Adoptium\\jdk-21\\bin\\java.exe', version: '21.0.5', managed: false }]
+}
+
+
+// Frame Cost previews. window.__fc picks what the pack looks like: 'empty' (no profile, no Probe) or the default full set.
+const fcTick = (thread) => ({
+  schema: 1, generated_at: 1765000000, pack_id: 'survival', kind: 'spark', source_name: 'spark-profile.json', thread: thread ?? 'Server thread',
+  threads: [{ name: 'Server thread', ms: 58200, selected: !thread || thread === 'Server thread' }, { name: 'Render thread', ms: 21000, selected: thread === 'Render thread' }],
+  samples: 11640, duration_s: 60, idle_share: 41.2,
+  rows: [
+    { id: 'lithium', title: 'Lithium', file: 'lithium-fabric-0.14.3.jar', share: 18.4, samples: 2142, confidence: 'ok', hot: [{ name: 'net.caffeinemc.mods.lithium.common.world.chunk.LithiumChunk.tick', ms: 4210.5 }, { name: 'net.caffeinemc.mods.lithium.common.entity.EntityMovement.update', ms: 2980.1 }] },
+    { id: 'create', title: 'Create', file: 'create-fabric-6.0.jar', share: 14.9, samples: 1734, confidence: 'ok', hot: [{ name: 'com.simibubi.create.content.kinetics.KineticBlockEntity.tick', ms: 6800.2 }, { name: 'com.simibubi.create.foundation.blockEntity.SmartBlockEntity.tick', ms: 1202 }] },
+    { id: 'ae2', title: 'Applied Energistics 2', file: 'ae2-15.0.jar', share: 9.1, samples: 1059, confidence: 'ok', hot: [{ name: 'appeng.me.service.GridServices.tick', ms: 5300 }] },
+    { id: 'farmersdelight', title: "Farmer's Delight", file: 'farmersdelight-1.2.jar', share: 3.2, samples: 372, confidence: 'ok', hot: [{ name: 'vectorwing.farmersdelight.common.block.entity.CookingPotBlockEntity.tick', ms: 880.4 }] },
+    { id: 'mapview', title: 'Map View', file: 'mapview-1.4.0.jar', share: 0.4, samples: 46, confidence: 'low', hot: [{ name: 'dev.mapview.Tracker.update', ms: 52 }] },
+    { id: 'tinyutil', title: 'Tiny Util', file: 'tinyutil-1.0.jar', share: 0.1, samples: 11, confidence: 'low', hot: [] }
+  ],
+  groups: [{ name: 'Minecraft', share: 41.5, samples: 4830 }, { name: 'Mod loader and mixins', share: 6.1, samples: 710 }, { name: 'Java and libraries', share: 3.9, samples: 454 }, { name: 'Not matched to a mod', share: 2.4, samples: 279 }],
+  footnote: 'Sampled over 60s of tick time only. This is not frame rate.', notes: []
+})
+const fcBench = () => ({
+  schema: 1, generated_at: 1765000500, pack_id: 'survival', mc_version: '1.21.1', loader: 'fabric', world: 'Creative Build', render_distance: 12, label: 'measured fps',
+  baseline: { label: 'Full pack', status: 'ok', error: null, passes: [], p50_ms: 12.98, p95_ms: 16.4, p99_ms: 21.7, fps_avg: 76.9 },
+  isolations: [
+    { file: 'create-fabric-6.0.jar', title: 'Create', delta_p95_ms: -3.9, gain_fps: 18.2, measure: { label: 'Without Create', status: 'ok', error: null, passes: [], p50_ms: 10.4, p95_ms: 12.5, p99_ms: 16.1, fps_avg: 95.1 } },
+    { file: 'lithium-fabric-0.14.3.jar', title: 'Lithium', delta_p95_ms: 0.4, gain_fps: -1.4, measure: { label: 'Without Lithium', status: 'ok', error: null, passes: [], p50_ms: 13.2, p95_ms: 16.8, p99_ms: 22.0, fps_avg: 75.5 } },
+    { file: 'ae2-15.0.jar', title: 'Applied Energistics 2', delta_p95_ms: 0, gain_fps: 0, measure: { label: 'Without Applied Energistics 2', status: 'failed', error: 'The game closed after 9 seconds with code 1 before it was measured. Another mod probably needs this one.', passes: [], p50_ms: 0, p95_ms: 0, p99_ms: 0, fps_avg: 0 } }
+  ],
+  notes: ['Applied Energistics 2 is probably needed by other mods, so the game would not start without it. It has no number.']
+})
+async function mockBench(id) {
+  const w = typeof window !== 'undefined' ? window : {}
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+  const emit = (stage, message, done, total) => w.__emit?.('frame-cost-bench', { pack_id: id, stage, message, done, total })
+  emit('copy', 'Copying the pack and the world', 0, 3)
+  await wait(w.__fast ? 0 : 300)
+  emit('baseline', 'Measuring the full pack', 1, 3)
+  for (let i = 0; i < 20 && (w.__fcMode === 'hold'); i++) { if (w.__cancelled) { w.__cancelled = false; return { status: 'cancelled', report: null } } await wait(100) }
+  await wait(w.__fast ? 0 : 300)
+  emit('isolate', 'Measuring without Create', 2, 3)
+  await wait(w.__fast ? 0 : 300)
+  return { status: 'done', report: fcBench() }
 }
 
 // A fake upgrade for browser previews. window.__mockRun picks what happens: 'done' (default), 'fail' or 'hold' (waits for Cancel).

@@ -188,6 +188,12 @@ pub fn build(dirs: &Dirs, inst: &Instance, pack_dir: &Path, meta: &VersionMeta, 
     if s.fullscreen {
         game.push("--fullscreen".into());
     }
+    // A benchmark copy opens its own world straight away.
+    if new_style && crate::framecost::bench::supports_quick_play(&inst.mc_version) {
+        if let Some(world) = crate::framecost::bench::quick_play_world(pack_dir) {
+            game.extend(["--quickPlaySingleplayer".into(), world]);
+        }
+    }
 
     let mut all = vec![format!("-Xmx{}M", s.memory_mb)];
     all.extend(jvm_flags(&s.jvm_preset, &s.jvm_args));
@@ -292,6 +298,24 @@ mod tests {
         assert_eq!(c.program, "gamemoderun");
         assert_eq!(c.args[0], "java");
         assert_eq!(c.args.last().unwrap(), "--fullscreen");
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn only_a_benchmark_copy_opens_its_world_straight_away() {
+        let root = std::env::temp_dir().join(format!("berger-launch-bench-{}-{}", std::process::id(), crate::auth::now()));
+        let dirs = Dirs::new(root.clone());
+        let p = Player { name: "n".into(), uuid: "u".into(), token: "t".into() };
+        fs::create_dir_all(&root).unwrap();
+        let args = |dir: &Path| build(&dirs, &inst(), dir, &meta(), &Settings::default(), &p, Path::new("java")).unwrap().args;
+        assert!(!args(&root).contains(&"--quickPlaySingleplayer".to_string()), "an ordinary pack never does");
+        let flag = |on: bool| format!(r#"{{"benchmark":{on},"run_id":"r","world":"Bench","render_distance":12,"warmup_frames":200,"passes":3,"pass_seconds":20,"time_of_day":6000,"source_pack":"p"}}"#);
+        fs::write(root.join("berger-benchmark.json"), flag(false)).unwrap();
+        assert!(!args(&root).contains(&"--quickPlaySingleplayer".to_string()), "benchmark: false is not a benchmark");
+        fs::write(root.join("berger-benchmark.json"), flag(true)).unwrap();
+        let a = args(&root);
+        let i = a.iter().position(|x| x == "--quickPlaySingleplayer").expect("flagged copy opens its world");
+        assert_eq!(a[i + 1], "Bench");
         let _ = fs::remove_dir_all(root);
     }
 

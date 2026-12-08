@@ -21,6 +21,10 @@ base64 = "0.22"
 # SHA-512 for Modrinth lookups (the spec asks for it) and a SQLite file for the audit cache (the spec asks for audit.db)
 sha2 = "0.10"
 rusqlite = { version = "0.32", features = ["bundled"] }
+# The migrations and version tables are TOML files, as the spec asks
+toml = "0.8"
+# level.dat is gzip. flate2 is already in the build through zip, so this adds no new code
+flate2 = "1"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 
 [dev-dependencies]

@@ -231,24 +231,28 @@ async fn detect_java(core: Shared<'_>) -> Res<Vec<JavaInfo>> {
     tauri::async_runtime::spawn_blocking(move || berger_core::java::detect(&dirs)).await.map_err(s)
 }
 
-#[derive(Serialize)]
-struct UpgradeReport {
-    rows: Vec<upgrade::Row>,
-    summary: upgrade::Summary,
+#[derive(Clone, Serialize)]
+struct UpgradeProgress {
+    id: String,
+    message: String,
 }
 
+/// Read-only. Works out what the pack would become on the target version and writes nothing.
 #[tauri::command]
-async fn upgrade_check(core: Shared<'_>, id: String, target: String) -> Res<UpgradeReport> {
-    let inst = core.instances.get(&id).map_err(s)?;
-    let jars = core.instances.mod_hashes(&id).map_err(s)?;
-    let hashes: Vec<String> = jars.iter().map(|(_, h)| h.clone()).collect();
-    let found = if hashes.is_empty() {
-        Default::default()
-    } else {
-        core.modrinth.latest_for_hashes(&hashes, &inst.loader, &target).await.map_err(s)?
+async fn upgrade_preview(app: AppHandle, core: Shared<'_>, id: String, target: String, options: Option<upgrade::plan::Options>) -> Res<upgrade::Plan> {
+    let pack = id.clone();
+    let progress = move |message: &str| {
+        let _ = app.emit("upgrade-progress", UpgradeProgress { id: pack.clone(), message: message.into() });
     };
-    let rows = upgrade::classify(&jars, &found);
-    Ok(UpgradeReport { summary: upgrade::summarize(&rows), rows })
+    upgrade::preview::preview(&core, &id, &target, options.unwrap_or_default(), &progress).await.map_err(s)
+}
+
+/// Writes upgrade-plan.json and upgrade-plan.md in a new folder under Berger's own exports folder, never in the pack.
+#[tauri::command]
+async fn export_upgrade_plan(core: Shared<'_>, plan: upgrade::Plan) -> Res<String> {
+    let root = core.dirs.root.clone();
+    let dir = tauri::async_runtime::spawn_blocking(move || upgrade::export::write(&plan, &root)).await.map_err(s)?.map_err(s)?;
+    Ok(dir.to_string_lossy().into_owned())
 }
 
 // ---- Playing ----
@@ -620,7 +624,8 @@ fn main() {
             detect_java,
             resource_summary,
             pack_counts,
-            upgrade_check,
+            upgrade_preview,
+            export_upgrade_plan,
             launch,
             kill_game,
             running_games,

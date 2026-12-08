@@ -49,6 +49,12 @@ pub struct ProjectInfo {
     pub id: String,
     pub title: String,
     pub project_type: String,
+    #[serde(default)]
+    pub slug: String,
+    #[serde(default)]
+    pub categories: Vec<String>,
+    #[serde(default)]
+    pub downloads: u64,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, Default)]
@@ -200,16 +206,48 @@ impl Modrinth {
         self.get(&format!("/project/{project}/version"), &q).await
     }
 
-    /// For each jar hash, the newest version that fits the target loader and
-    /// Minecraft version. A hash missing from the answer means nothing fits.
-    pub async fn latest_for_hashes(&self, hashes: &[String], loader: &str, mc_version: &str) -> Result<HashMap<String, Version>> {
+    /// For each jar hash, the newest version that fits one of the loaders and the Minecraft version.
+    /// A hash missing from the answer means nothing fits.
+    pub async fn latest_for_hashes(&self, hashes: &[String], algorithm: &str, loaders: &[String], mc_version: &str) -> Result<HashMap<String, Version>> {
+        if hashes.is_empty() {
+            return Ok(HashMap::new());
+        }
         let body = serde_json::json!({
             "hashes": hashes,
-            "algorithm": "sha1",
-            "loaders": [loader],
+            "algorithm": algorithm,
+            "loaders": loaders,
             "game_versions": [mc_version],
         });
         Ok(self.http.post(format!("{}/version_files/update", self.base)).json(&body).send().await?.error_for_status()?.json().await?)
+    }
+
+    /// Versions of a project that fit any of the loaders and a Minecraft version, newest first.
+    pub async fn versions_for(&self, project: &str, loaders: &[String], mc_version: &str) -> Result<Vec<Version>> {
+        let mut q = vec![("game_versions", serde_json::to_string(&[mc_version])?), ("include_changelog", "false".into())];
+        if !loaders.is_empty() {
+            q.push(("loaders", serde_json::to_string(loaders)?));
+        }
+        self.get(&format!("/project/{project}/version"), &q).await
+    }
+
+    /// Several versions by id in one request.
+    pub async fn versions_by_ids(&self, ids: &[String]) -> Result<Vec<Version>> {
+        if ids.is_empty() {
+            return Ok(vec![]);
+        }
+        self.get("/versions", &[("ids", serde_json::to_string(ids)?)]).await
+    }
+
+    /// The most downloaded mods in a category that run on a loader and Minecraft version.
+    pub async fn alternatives(&self, category: &str, loaders: &[String], mc_version: &str, limit: u32) -> Result<Vec<Hit>> {
+        let mut facets = vec![vec!["project_type:mod".to_string()], vec![format!("categories:{category}")], vec![format!("versions:{mc_version}")]];
+        if !loaders.is_empty() {
+            facets.push(loaders.iter().map(|l| format!("categories:{l}")).collect());
+        }
+        let res: SearchResponse = self
+            .get("/search", &[("query", String::new()), ("limit", limit.to_string()), ("index", "downloads".into()), ("facets", serde_json::to_string(&facets)?)])
+            .await?;
+        Ok(res.hits)
     }
 }
 

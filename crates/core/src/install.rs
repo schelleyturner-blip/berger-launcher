@@ -163,7 +163,7 @@ pub async fn check_updates(mr: &Modrinth, inst: &Instance, dir: &Path) -> Result
     if tracked.is_empty() || inst.loader == "vanilla" {
         return Ok(vec![]);
     }
-    let found = mr.latest_for_hashes(&tracked.iter().map(|(_, h)| h.clone()).collect::<Vec<_>>(), &inst.loader, &inst.mc_version).await?;
+    let found = mr.latest_for_hashes(&tracked.iter().map(|(_, h)| h.clone()).collect::<Vec<_>>(), "sha1", std::slice::from_ref(&inst.loader), &inst.mc_version).await?;
     Ok(tracked
         .into_iter()
         .filter_map(|(r, h)| {

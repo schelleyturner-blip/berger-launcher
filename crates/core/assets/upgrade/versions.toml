@@ -1,0 +1,214 @@
+# Facts about Minecraft releases that the upgrade preview needs.
+# Source: the misode/mcmeta version summary (version.json inside each release), read in November 2026.
+# A release that is not listed here is reported as "not in Berger's table yet", never guessed.
+# data_version is the world format number, protocol is what servers report, resource_format is pack.mcmeta's pack_format.
+
+[[release]]
+id = "26.3"
+data_version = 5023
+protocol = 777
+resource_format = 97
+
+[[release]]
+id = "26.2"
+data_version = 4903
+protocol = 776
+resource_format = 88
+
+[[release]]
+id = "26.1.2"
+data_version = 4790
+protocol = 775
+resource_format = 84
+
+[[release]]
+id = "26.1.1"
+data_version = 4788
+protocol = 775
+resource_format = 84
+
+[[release]]
+id = "26.1"
+data_version = 4786
+protocol = 775
+resource_format = 84
+
+[[release]]
+id = "1.21.11"
+data_version = 4671
+protocol = 774
+resource_format = 75
+
+[[release]]
+id = "1.21.10"
+data_version = 4556
+protocol = 773
+resource_format = 69
+
+[[release]]
+id = "1.21.9"
+data_version = 4554
+protocol = 773
+resource_format = 69
+
+[[release]]
+id = "1.21.8"
+data_version = 4440
+protocol = 772
+resource_format = 64
+
+[[release]]
+id = "1.21.7"
+data_version = 4438
+protocol = 772
+resource_format = 64
+
+[[release]]
+id = "1.21.6"
+data_version = 4435
+protocol = 771
+resource_format = 63
+
+[[release]]
+id = "1.21.5"
+data_version = 4325
+protocol = 770
+resource_format = 55
+
+[[release]]
+id = "1.21.4"
+data_version = 4189
+protocol = 769
+resource_format = 46
+
+[[release]]
+id = "1.21.3"
+data_version = 4082
+protocol = 768
+resource_format = 42
+
+[[release]]
+id = "1.21.2"
+data_version = 4080
+protocol = 768
+resource_format = 42
+
+[[release]]
+id = "1.21.1"
+data_version = 3955
+protocol = 767
+resource_format = 34
+
+[[release]]
+id = "1.21"
+data_version = 3953
+protocol = 767
+resource_format = 34
+
+[[release]]
+id = "1.20.6"
+data_version = 3839
+protocol = 766
+resource_format = 32
+
+[[release]]
+id = "1.20.5"
+data_version = 3837
+protocol = 766
+resource_format = 32
+
+[[release]]
+id = "1.20.4"
+data_version = 3700
+protocol = 765
+resource_format = 22
+
+[[release]]
+id = "1.20.3"
+data_version = 3698
+protocol = 765
+resource_format = 22
+
+[[release]]
+id = "1.20.2"
+data_version = 3578
+protocol = 764
+resource_format = 18
+
+[[release]]
+id = "1.20.1"
+data_version = 3465
+protocol = 763
+resource_format = 15
+
+[[release]]
+id = "1.20"
+data_version = 3463
+protocol = 763
+resource_format = 15
+
+[[release]]
+id = "1.19.4"
+data_version = 3337
+protocol = 762
+resource_format = 13
+
+[[release]]
+id = "1.19.3"
+data_version = 3218
+protocol = 761
+resource_format = 12
+
+[[release]]
+id = "1.19.2"
+data_version = 3120
+protocol = 760
+resource_format = 9
+
+[[release]]
+id = "1.19.1"
+data_version = 3117
+protocol = 760
+resource_format = 9
+
+[[release]]
+id = "1.19"
+data_version = 3105
+protocol = 759
+resource_format = 9
+
+[[release]]
+id = "1.18.2"
+data_version = 2975
+protocol = 758
+resource_format = 8
+
+[[release]]
+id = "1.18.1"
+data_version = 2865
+protocol = 757
+resource_format = 8
+
+[[release]]
+id = "1.18"
+data_version = 2860
+protocol = 757
+resource_format = 8
+
+[[release]]
+id = "1.17.1"
+data_version = 2730
+protocol = 756
+resource_format = 7
+
+[[release]]
+id = "1.17"
+data_version = 2724
+protocol = 755
+resource_format = 7
+
+[[release]]
+id = "1.16.5"
+data_version = 2586
+protocol = 754
+resource_format = 6

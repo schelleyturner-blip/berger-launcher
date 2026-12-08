@@ -1,0 +1,15 @@
+# Curated "this mod became that" pairs for the upgrade preview. Berger never applies a pair silently:
+# every use shows up as a Replaced row with the reason below, and you can undo it in the preview.
+#
+# kind = "merged"  : the old mod's job is built into another mod, so the old one is dropped when that mod is in the pack.
+# kind = "renamed" : the mod continues as another project, so the new one is used in its place.
+# min_mc           : the pair only applies when the target Minecraft version is at least this.
+#
+# This is a small seed. Add pairs by hand here, or let Berger learn them in learned.toml next to your settings.
+
+[[migration]]
+from = "indium"
+kind = "merged"
+into = "sodium"
+min_mc = "1.21"
+reason = "Sodium 0.6.0 and later has Fabric Rendering API support built in, and Indium does not work with it."

@@ -567,6 +567,7 @@ mod tests {
         is_send(core.mojang.manifest());
         is_send(core.scan_updates());
         is_send(core.app_update());
+        is_send(upgrade::preview::preview(&core, "x", "1.21.4", Default::default(), &|_| {}));
         let rep2 = download::quiet();
         is_send(core.finish_import("x", std::path::Path::new("x"), &rep2));
         let ev: play::Events = std::sync::Arc::new(|_| {});

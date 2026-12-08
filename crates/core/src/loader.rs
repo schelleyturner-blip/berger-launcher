@@ -70,6 +70,23 @@ pub fn pick_neoforge(versions: &[String], mc: &str) -> Option<String> {
     pool.into_iter().max_by_key(|v| numbers(v)).cloned()
 }
 
+/// The loader build Berger would install for a Minecraft version, or None if the loader has no build for it yet.
+/// Only asks which builds exist. Nothing is downloaded or installed.
+pub async fn available(http: &reqwest::Client, loader: &str, mc: &str) -> Result<Option<String>> {
+    match loader {
+        "vanilla" => Ok(Some(mc.to_owned())),
+        "fabric" | "quilt" => {
+            let list: Value = http.get(format!("{}/{mc}", base(loader)?)).send().await?.error_for_status()?.json().await?;
+            Ok(pick_version(&list))
+        }
+        _ => match latest_installer_version(http, loader, mc).await {
+            Ok(v) => Ok(Some(v)),
+            Err(Error::Other(_)) => Ok(None),
+            Err(e) => Err(e),
+        },
+    }
+}
+
 pub async fn latest_installer_version(http: &reqwest::Client, loader: &str, mc: &str) -> Result<String> {
     let none = || Error::Other(format!("{loader} has no build for Minecraft {mc}"));
     if loader == "forge" {

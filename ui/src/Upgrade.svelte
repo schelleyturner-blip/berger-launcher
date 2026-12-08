@@ -1,94 +1,217 @@
 <script>
-  import { call, loaderLabel } from './lib.js'
-  import { setBar } from './store.svelte.js'
+  import { call, listen, loaderLabel, fmtSize } from './lib.js'
+  import { say, setBar } from './store.svelte.js'
+  import { newer, needsLook, worst, verdictDot, levelDot, verdictLabel, levelLabel } from './upgrade.js'
   let { pack, onback } = $props()
 
   let versions = $state([])
   let target = $state('')
-  let report = $state(null)
+  let plan = $state(null)
+  let options = $state({ add: [], allow_beta: [], pick: {} })
   let busy = $state(false)
+  let progress = $state('')
   let error = $state('')
-  let tab = $state('all')
+  let chip = $state('look')
   let open = $state({ mods: true })
+  let row = $state('')
+  let exporting = $state(false)
+  let seq = 0
 
-  const label = { ready: 'Ready', beta: 'Beta only', waiting: 'No target' }
-  const shown = $derived(report ? report.rows.filter((r) => tab === 'all' || r.status === tab) : [])
   const sections = [
-    ['mods', 'Mods'], ['packs', 'Resource packs'], ['shaders', 'Shaders'], ['worlds', 'Worlds'], ['servers', 'Server list'], ['settings', 'Settings']
+    ['mods', 'Mods'], ['resource_packs', 'Resource packs'], ['shaders', 'Shaders'], ['worlds', 'Worlds'], ['servers', 'Server list'], ['settings', 'Settings']
   ]
+  const chips = [['look', 'To review'], ['all', 'All'], ['ready', 'Ready'], ['replaced', 'Replaced'], ['beta', 'Beta only'], ['no_target', 'No target'], ['added', 'Added'], ['unchanged', 'Bundled']]
 
-  async function check() {
+  // Counts never depend on which chip is chosen. "All" is every row, including added and bundled ones.
+  const mods = $derived(plan?.mods ?? [])
+  const countOf = (k) => (k === 'all' ? mods.length : k === 'look' ? mods.filter(needsLook).length : mods.filter((m) => m.verdict === k).length)
+  const shown = $derived(mods.filter((m) => (chip === 'all' ? true : chip === 'look' ? needsLook(m) : m.verdict === chip)))
+
+  async function load() {
+    const mine = ++seq
     busy = true
-    try { report = await call('upgrade_check', { id: pack.id, target }); error = '' } catch (e) { error = String(e) }
-    busy = false
+    progress = ''
+    try {
+      const p = await call('upgrade_preview', { id: pack.id, target, options: $state.snapshot(options) })
+      if (mine !== seq) return
+      plan = p
+      error = ''
+      if (chip === 'look' && !p.mods.some(needsLook)) chip = 'all'
+    } catch (e) {
+      if (mine === seq) error = String(e)
+    }
+    if (mine === seq) busy = false
+  }
+  function pickTarget() {
+    options = { add: [], allow_beta: [], pick: {} }
+    row = ''
+    load()
   }
   async function init() {
-    try { versions = await call('mc_versions'); target = versions[0]; await check() } catch (e) { error = String(e) }
+    try {
+      versions = (await call('mc_versions')).filter((v) => newer(v, pack.mc_version))
+      if (!versions.length) { error = `Nothing is newer than ${pack.mc_version} yet.`; return }
+      target = versions[0]
+      await load()
+    } catch (e) { error = String(e) }
   }
   init()
+
+  // Choices the person makes in a drawer change the options and run the same read-only preview again.
+  const addMod = (slug) => { if (!options.add.includes(slug)) { options.add = [...options.add, slug]; load() } }
+  const allowBeta = (file) => { if (!options.allow_beta.includes(file)) { options.allow_beta = [...options.allow_beta, file]; load() } }
+  const pickAlt = (file, id) => { options.pick = { ...options.pick, [file]: id }; load() }
+
+  async function exportPlan() {
+    exporting = true
+    try { say('Plan saved to ' + (await call('export_upgrade_plan', { plan: $state.snapshot(plan) }))) } catch (e) { say(String(e), true) }
+    exporting = false
+  }
+
+  $effect(() => {
+    let un
+    listen('upgrade-progress', (p) => { if (p.id === pack.id) progress = p.message }).then((u) => (un = u))
+    return () => un?.()
+  })
   $effect(() => { setBar('upgrade', {}) })
+
+  const summaryText = (k, s) => {
+    if (!plan) return ''
+    if (k === 'mods') return `${s.ready} ready · ${s.replaced} replaced · ${s.beta} beta only · ${s.no_target} no target${s.added ? ` · ${s.added} added` : ''}`
+    const list = plan[k]
+    if (!list.length) return 'None in this pack'
+    const bad = list.filter((r) => r.level !== 'ready').length
+    return bad ? `${list.length} ${list.length === 1 ? 'item' : 'items'} · ${bad} to review` : `${list.length} ${list.length === 1 ? 'item' : 'items'} · all ready`
+  }
+  const dotFor = (k) => (k === 'mods' ? (plan.summary.no_target || plan.summary.beta ? 'warn' : '') : levelDot[worst(plan[k].map((r) => r.level))])
+  const toggle = (k) => (open[k] = !open[k])
+  const rowId = (k, i) => `${k}-${i}`
 </script>
 
-<section class="page flush">
+<section class="page flush" aria-busy={busy}>
   <div class="ttl">
     <div>
       <h1>Upgrade Center</h1>
       <div class="meta tnum" style="margin-top:4px">{pack.name} · {loaderLabel[pack.loader]} {pack.mc_version}</div>
     </div>
     <label class="meta tg">Target version
-      <select class="in tnum" bind:value={target} onchange={check} aria-label="Target version">{#each versions as v}<option>{v}</option>{/each}</select>
+      <select class="in tnum" bind:value={target} onchange={pickTarget} disabled={!versions.length} aria-label="Target version">{#each versions as v}<option>{v}</option>{/each}</select>
     </label>
   </div>
 
-  {#if error}<div class="err">{error}</div>{/if}
-  {#if busy}<div class="meta">Checking mods...</div>{/if}
+  {#if error}<div class="err" role="alert">{error}</div>{/if}
+  <div class="meta" role="status" aria-live="polite">{#if busy}{progress || 'Checking the pack...'}{/if}</div>
 
-  {#if report && !busy}
-    {@const s = report.summary}
-    {@const total = s.ready + s.beta + s.waiting}
-    {@const score = total ? Math.round((s.ready / total) * 100) : 0}
-    <div class="panel head">
-      <div class="score"><span class="hero tnum">{score}</span><span class="kicker">Readiness</span></div>
+  {#if plan}
+    {@const s = plan.summary}
+    {@const good = s.ready + s.replaced}
+    <div class="panel head" class:stale={busy}>
+      <div class="score"><span class="hero tnum">{plan.readiness}</span><span class="kicker">Readiness</span></div>
       <div class="mid">
-        <div class="meta tnum"><b>{s.ready}</b> of {total} mods ready for {target}</div>
-        <div class="segbar" role="img" aria-label="{s.ready} ready, {s.beta} beta only, {s.waiting} with no target">
-          <i style="flex:{s.ready};background:var(--accent)"></i><i style="flex:{s.beta};background:var(--text-3)"></i><i style="flex:{s.waiting};background:var(--line-strong)"></i>
+        <div class="meta tnum"><b>{good}</b> of {s.mods} mods ready for {plan.target.mc_version}</div>
+        <div class="segbar" role="img" aria-label="{s.ready} ready, {s.replaced} replaced, {s.beta} beta only, {s.no_target} with no target">
+          <i style="flex:{s.ready};background:var(--accent)"></i><i style="flex:{s.replaced};background:var(--info)"></i><i style="flex:{s.beta};background:var(--warn)"></i><i style="flex:{s.no_target};background:var(--bad)"></i>
         </div>
       </div>
       <dl class="counts">
         <div><dt class="kicker">Ready</dt><dd class="tnum">{s.ready}</dd></div>
-        <div><dt class="kicker">Beta only</dt><dd class="tnum">{s.beta}</dd></div>
-        <div><dt class="kicker">No target</dt><dd class="tnum">{s.waiting}</dd></div>
+        <div><dt class="kicker">Replaced</dt><dd class="tnum">{s.replaced}</dd></div>
+        <div><dt class="kicker">No target</dt><dd class="tnum">{s.no_target}</dd></div>
+        <div><dt class="kicker">Affected servers</dt><dd class="tnum">{s.affected_servers}</dd></div>
       </dl>
     </div>
 
-    <div class="panel matrix">
+    <div class="meta tnum">Nothing has been changed. The upgraded pack would be a new pack called <b>{plan.target.new_name}</b>, and <b>{plan.source.name}</b> stays exactly as it is.</div>
+    {#each plan.notes as n}<div class="meta note">{n}</div>{/each}
+
+    <div class="panel matrix" class:stale={busy}>
       {#each sections as [k, name]}
         <div class="sec2">
-          <button class="shead" aria-expanded={!!open[k]} disabled={k !== 'mods'} onclick={() => (open[k] = !open[k])}>
+          <button class="shead" aria-expanded={!!open[k]} aria-controls="sec-{k}" onclick={() => toggle(k)}>
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="transform:rotate({open[k] ? 90 : 0}deg);transition:transform var(--t-drawer) var(--ease)"><path d="M9 5l7 7-7 7" /></svg>
             <span class="sn">{name}</span>
-            {#if k === 'mods'}<span class="meta tnum">{s.ready} ready · {s.beta} beta only · {s.waiting} no target</span>
-            {:else}<span class="meta">Checked once whole-pack upgrades arrive</span>{/if}
+            <i class="sdot {dotFor(k)}" aria-hidden="true"></i>
+            <span class="meta tnum">{summaryText(k, s)}</span>
           </button>
-          {#if k === 'mods' && open.mods}
-            <div class="drawer">
-              <div class="tabsx">
-                {#each [['all', `All ${total}`], ['ready', `Ready ${s.ready}`], ['beta', `Beta ${s.beta}`], ['waiting', `No target ${s.waiting}`]] as [t, text]}
-                  <button class="chip tnum" class:on={tab === t} aria-pressed={tab === t} onclick={() => (tab = t)}>{text}</button>
-                {/each}
-              </div>
-              {#if total === 0}
-                <div class="meta" style="padding:12px 0">This pack has no mods yet. Add some from Browse.</div>
+          {#if open[k]}
+            <div class="drawer" id="sec-{k}">
+              {#if k === 'mods'}
+                <div class="tabsx" role="group" aria-label="Filter mods">
+                  {#each chips as [c, text]}
+                    <button class="chip tnum" class:on={chip === c} aria-pressed={chip === c} onclick={() => (chip = c)}>{text} {countOf(c)}</button>
+                  {/each}
+                </div>
+                {#if s.mods === 0}
+                  <div class="meta pad">This pack has no mods yet.</div>
+                {:else if shown.length === 0}
+                  <div class="meta pad">Nothing here.</div>
+                {:else}
+                  <div class="th kicker"><span>Mod</span><span>Change</span><span>Status</span></div>
+                  {#each shown as m, i (rowId(m.file + m.title, i))}
+                    {@const id = rowId('m', m.file + m.title)}
+                    <button class="tl" class:nest={m.nested_in} aria-expanded={row === id} aria-controls="d-{i}" onclick={() => (row = row === id ? '' : id)}>
+                      <span class="nm">{m.title}{#if !m.enabled}<span class="chip">Off</span>{/if}</span>
+                      <span class="mono meta">{m.from ?? ''}{m.from && m.to ? ' → ' : ''}{m.to?.version_number ?? (m.from ? '' : '')}</span>
+                      <span class="tag"><i class="sdot {verdictDot[m.verdict]}"></i>{verdictLabel[m.verdict]}</span>
+                    </button>
+                    {#if row === id}
+                      <div class="inline" id="d-{i}">
+                        <p>{m.reason}</p>
+                        {#if m.file}<div class="mono meta">{m.file}{#if m.to} → {m.to.file_name} · {fmtSize(m.to.size)}{/if}</div>{/if}
+                        {#if m.needed_by.length}<div class="meta">Needed by {m.needed_by.join(', ')}.</div>{/if}
+                        {#each m.notes as n}<div class="meta">{n}</div>{/each}
+                        {#if m.verdict === 'beta'}
+                          <div class="acts"><button class="btn" onclick={() => allowBeta(m.file)}>Allow this beta</button><span class="meta">Only for this mod. Nothing else changes.</span></div>
+                        {/if}
+                        {#if m.verdict === 'no_target' && m.alternatives.length}
+                          <div class="kicker" style="margin-top:4px">Alternatives, most downloaded first. Berger never picks one for you.</div>
+                          {#each m.alternatives as a}
+                            <div class="alt"><span>{a.title}</span><span class="meta tnum">{a.downloads.toLocaleString()} downloads</span><button class="btn" onclick={() => pickAlt(m.file, a.project_id)}>Use {a.title}</button></div>
+                          {/each}
+                        {:else if m.verdict === 'no_target' && !m.blocked_by && m.project_id}
+                          <div class="meta">No alternatives with a build for {plan.target.mc_version} were found.</div>
+                        {/if}
+                      </div>
+                    {/if}
+                  {/each}
+                {/if}
+              {:else if k === 'servers'}
+                {#if !plan.servers.length}
+                  <div class="meta pad">No saved servers.</div>
+                {:else}
+                  <div class="th kicker"><span>Server</span><span>Reports</span><span>Status</span></div>
+                  {#each plan.servers as r, i}
+                    {@const id = rowId('s', r.name + i)}
+                    <button class="tl" aria-expanded={row === id} aria-controls="d-s{i}" onclick={() => (row = row === id ? '' : id)}>
+                      <span class="nm">{r.name}<span class="meta mono">{r.address}</span></span>
+                      <span class="mono meta">{r.reports ?? 'No answer'}</span>
+                      <span class="tag"><i class="sdot {levelDot[r.level]}"></i>{levelLabel[r.level]}</span>
+                    </button>
+                    {#if row === id}<div class="inline" id="d-s{i}"><p>{r.reason}</p></div>{/if}
+                  {/each}
+                  <div class="meta pad">Servers are asked once each, with a 2 second limit. This can be turned off in Settings.</div>
+                {/if}
               {:else}
-                <div class="th kicker"><span>Mod</span><span>Updates to</span><span>Status</span></div>
-                {#each shown as r (r.file)}
-                  <div class="tl">
-                    <span>{r.file}</span>
-                    <span class="mono meta">{r.to ?? 'none'}</span>
-                    <span class="tag {r.status}"><i class="sdot {r.status === 'ready' ? 'ok' : r.status === 'beta' ? 'warn' : ''}"></i>{label[r.status]}</span>
-                  </div>
-                {/each}
+                {#if !plan[k].length}
+                  <div class="meta pad">None in this pack.</div>
+                {:else}
+                  <div class="th kicker"><span>Name</span><span>Size</span><span>Status</span></div>
+                  {#each plan[k] as r, i}
+                    {@const id = rowId(k, r.name + i)}
+                    <button class="tl" aria-expanded={row === id} aria-controls="d-{k}{i}" onclick={() => (row = row === id ? '' : id)}>
+                      <span class="nm">{r.name}</span>
+                      <span class="mono meta tnum">{r.size ? fmtSize(r.size) : ''}</span>
+                      <span class="tag"><i class="sdot {levelDot[r.level]}"></i>{levelLabel[r.level]}</span>
+                    </button>
+                    {#if row === id}
+                      <div class="inline" id="d-{k}{i}">
+                        <p>{r.reason}</p>
+                        {#each r.details as d}<div class="meta">{d}</div>{/each}
+                        {#if r.action?.kind === 'add_mod'}<div class="acts"><button class="btn" onclick={() => addMod(r.action.target)}>{r.action.label}</button><span class="meta">Adds it to the plan only. Nothing is installed yet.</span></div>{/if}
+                      </div>
+                    {/if}
+                  {/each}
+                {/if}
               {/if}
             </div>
           {/if}
@@ -100,8 +223,8 @@
   <div class="actions">
     <button class="btn" onclick={onback}>Cancel</button>
     <span class="grow"></span>
-    <button class="btn" disabled title="Writing a plan file arrives with whole-pack upgrades">Export Plan</button>
-    <button class="btn primary lg" disabled title="Whole-pack upgrades arrive in the next stage. This screen only checks what is ready.">Upgrade</button>
+    <button class="btn" disabled={!plan || busy || exporting} onclick={exportPlan} title="Saves upgrade-plan.md and upgrade-plan.json next to Berger's other exports. Your pack is not touched.">Export Plan</button>
+    <button class="btn primary lg" disabled title="Running the upgrade is the next stage. This page only shows what it would do, and changes nothing.">Upgrade</button>
   </div>
 </section>
 
@@ -118,21 +241,29 @@
   .counts{display:flex;gap:32px;margin:0}
   .counts dd{margin:0;font-size:20px;line-height:28px}
   .counts dt{margin:0}
+  @media (max-width:1100px){.head{gap:20px;padding:20px}.counts{gap:20px}}
+  .stale{opacity:.6}
+  .note{margin-top:-8px}
   .matrix{overflow:hidden}
   .sec2{border-bottom:1px solid var(--line-faint)}
   .sec2:last-child{border-bottom:0}
   .shead{display:flex;align-items:center;gap:12px;width:100%;height:44px;padding:0 16px;background:none;border:0;text-align:left}
-  .shead:not(:disabled):hover{background:var(--bg-hover)}
-  .shead:disabled{cursor:default;color:var(--text-3)}
-  .shead:disabled svg{opacity:.4}
+  .shead:hover{background:var(--bg-hover)}
   .sn{font-size:15px;font-weight:500;min-width:120px}
-  .tabsx{display:flex;gap:8px;margin-bottom:8px}
-  .th,.tl{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr) 120px;gap:16px;padding:0 4px;align-items:center}
+  .tabsx{display:flex;gap:8px;margin-bottom:8px;flex-wrap:wrap}
+  .pad{padding:8px 4px}
+  .th,.tl{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr) 130px;gap:16px;padding:0 4px;align-items:center;width:100%;text-align:left}
   .th{height:28px;border-bottom:1px solid var(--line)}
-  .tl{height:32px;border-bottom:1px solid var(--line-faint);font-size:13px}
-  .tl:last-child{border-bottom:0}
+  .tl{height:32px;border:0;border-bottom:1px solid var(--line-faint);background:none;font-size:13px;color:var(--text-1)}
+  .tl:hover{background:var(--bg-hover)}
+  .tl.nest .nm{padding-left:16px;color:var(--text-2)}
+  .nm{display:flex;align-items:center;gap:8px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .tag{display:inline-flex;align-items:center;gap:8px;font-size:12px}
-  .tag.waiting{color:var(--text-2)}
+  .inline{padding:8px 4px 12px 16px;display:flex;flex-direction:column;gap:6px;border-bottom:1px solid var(--line-faint);font-size:13px}
+  .inline p{margin:0}
+  .acts{display:flex;align-items:center;gap:12px}
+  .alt{display:grid;grid-template-columns:minmax(0,1fr) 160px 200px;gap:16px;align-items:center;font-size:13px}
+  .alt .btn{justify-self:end}
   .actions{position:sticky;bottom:0;margin:auto -32px 0;padding:12px 32px;display:flex;align-items:center;gap:8px;background:var(--bg-base);border-top:1px solid var(--line)}
   .grow{flex:1}
 </style>

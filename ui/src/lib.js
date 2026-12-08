@@ -14,6 +14,64 @@ const sample = {
   shaderpack: [{ name: 'ComplementaryShaders.zip', size: 2500000, enabled: true, is_dir: false }],
   world: [{ name: 'New World', size: 0, enabled: true, is_dir: true }]
 }
+
+// A believable preview for the browser: 201 mods, a few of each kind of problem. Follows the options the page sends.
+function mockPlan(target, options) {
+  const names = ['Sodium', 'Lithium', 'Fabric API', 'Mod Menu', 'Iris Shaders', 'Create', 'Jade', 'Xaero Minimap', 'AppleSkin', 'Cloth Config', 'Farmers Delight', 'Sophisticated Backpacks']
+  const build = (n, t = 'release') => ({ version_id: 'v' + n, version_number: '2.' + (n % 9) + '.0', version_type: t, file_name: 'mod.jar', url: '', sha512: '', size: 400000 })
+  const mods = Array.from({ length: 201 }, (_, i) => {
+    const title = names[i % names.length] + (i >= names.length ? ' ' + (Math.floor(i / names.length) + 1) : '')
+    const file = title.toLowerCase().replace(/\s+/g, '-') + '.jar'
+    return { file, enabled: true, title, project_id: 'p' + i, slug: file.slice(0, -4), verdict: 'ready', reason: `2.${i % 9}.0 is a release for ${target}.`, from: '1.' + (i % 9) + '.0', to: build(i), blocked_by: null, needed_by: [], nested_in: null, alternatives: [], notes: [] }
+  })
+  const set = (i, v) => Object.assign(mods[i], v)
+  set(3, { title: 'Indium', file: 'indium.jar', verdict: 'replaced', to: null, reason: 'Sodium 0.6.0 and later has Fabric Rendering API support built in, and Indium does not work with it. Sodium is already in this pack, so Indium is dropped.' })
+  set(14, { verdict: 'beta', to: build(14, 'beta'), reason: `Only a beta exists for ${target}: 3.0.0-beta.2. Berger does not pick one unless you allow it, because you use a release now.` })
+  if (options.allow_beta?.includes(mods[14].file)) set(14, { verdict: 'ready', reason: `3.0.0-beta.2 is a beta for ${target}. You allowed it.` })
+  set(27, { verdict: 'no_target', to: null, reason: `${mods[27].title} has no fabric build for ${target} on Modrinth yet.`, alternatives: [{ project_id: 'alt1', slug: 'other-minimap', title: 'Other Minimap', downloads: 4200000 }, { project_id: 'alt2', slug: 'mapper', title: 'Mapper', downloads: 910000 }] })
+  if (options.pick?.[mods[27].file]) set(27, { verdict: 'replaced', title: mods[27].title + ' → Other Minimap', to: build(27), reason: 'You picked a replacement for it. Other Minimap 2.0.0 is a release for ' + target + '.' })
+  set(41, { verdict: 'no_target', to: null, blocked_by: 'Cloth Config', reason: `${mods[41].title} 2.5.0 exists for ${target}, but it needs Cloth Config, which has no usable build for ${target}, so it cannot be ready.` })
+  set(58, { verdict: 'no_target', to: null, file: 'homemade-1.0.jar', title: 'homemade-1.0', project_id: null, slug: null, from: null, reason: `Berger cannot find this file on Modrinth, so it cannot look for a ${target} build. It is probably a private or very old build. It would not be copied, because a jar made for 1.21.1 will not load on ${target}.` })
+  for (let i = 60; i < 75; i++) set(i, { verdict: 'no_target', to: null, reason: `${mods[i].title} has no fabric build for ${target} on Modrinth yet.` })
+  const nested = [{ file: '', enabled: true, title: 'jarjar-lib-1.0.jar', project_id: null, slug: null, verdict: 'unchanged', reason: 'Bundled inside create.jar, so it moves with that mod and is not downloaded on its own.', from: null, to: null, blocked_by: null, needed_by: [], nested_in: 'create.jar', alternatives: [], notes: [] }]
+  const added = [{ file: '', enabled: true, title: 'Fabric Language Kotlin', project_id: 'fk', slug: 'fabric-language-kotlin', verdict: 'added', reason: 'Fabric Language Kotlin 1.13.0 is a release for ' + target + '. It is needed by jade.jar, create.jar.', from: null, to: build(900), blocked_by: null, needed_by: ['jade.jar', 'create.jar'], nested_in: null, alternatives: [], notes: [] }]
+  if (options.add?.includes('iris')) added.push({ ...added[0], title: 'Iris Shaders', slug: 'iris', needed_by: [], reason: 'Added because you asked. 1.8.0 is a release for ' + target + '.' })
+  const all = [...mods, ...nested, ...added]
+  const irisIn = options.add?.includes('iris')
+  const count = (v) => all.filter((m) => m.verdict === v && !m.nested_in).length
+  const summary = { mods: 201, ready: count('ready'), replaced: count('replaced'), beta: count('beta'), no_target: count('no_target'), added: count('added'), bundled: 1, caution: 0, problem: 0, affected_servers: 1 }
+  const rp = [
+    { name: 'Faithful 32x.zip', size: 9000000, level: 'ready', reason: `Made for format 46, which includes the one ${target} uses (46).`, details: [], action: null },
+    { name: 'Old Realistic.zip', size: 31000000, level: 'problem', reason: `Made for format 15, and ${target} uses 46. That is 31 formats behind. Many textures will probably not load.`, details: [], action: null },
+    { name: 'Soft Edges.zip', size: 2100000, level: 'caution', reason: `Made for format 45, and ${target} uses 46. That is 1 format behind. Some textures may be missing or look wrong.`, details: [], action: null }
+  ]
+  const sh = [{ name: 'ComplementaryShaders.zip', size: 2500000, level: irisIn ? 'ready' : 'caution', reason: irisIn ? 'Copied. Iris will be in the new pack to run it.' : 'Copied, but the new pack would have no shader mod. Shaders need Iris.', details: [], action: irisIn ? null : { kind: 'add_mod', label: 'Add Iris', target: 'iris' } }]
+  const worlds = [
+    { name: 'Survival World', size: 412000000, level: 'caution', reason: 'Backed up and checked first, then copied. It has 2 datapacks. Datapacks are copied, but one written for an older version may stop working.', details: ['Last saved in Minecraft 1.21.1', 'Datapacks: vanilla_tweaks, coordinates'], action: null },
+    { name: 'Creative Build', size: 88000000, level: 'ready', reason: `Backed up and checked first, then copied. Minecraft upgrades it the first time you open it in ${target}.`, details: ['Last saved in Minecraft 1.21.1'], action: null },
+    { name: 'Old Adventure', size: 120000000, level: 'caution', reason: 'Backed up and checked first, then copied. It was saved before Minecraft 1.18, which changed world height. New terrain will not line up perfectly with old terrain at the edges.', details: ['Last saved in Minecraft 1.16.5'], action: null }
+  ]
+  const servers = [
+    { name: 'Friends SMP', address: 'play.friends.example', level: 'caution', reports: 'Paper 1.21.1', reason: `Reports 1.21.1, and the new pack runs ${target}. If the server uses ViaVersion it may still let you in, otherwise it will not.` },
+    { name: 'Creative Hub', address: 'creative.example:25570', level: 'ready', reports: target, reason: `Reports ${target}, which matches ${target}.` },
+    { name: 'Old Server', address: '10.0.0.4', level: 'unchecked', reports: null, reason: 'Not checked: it did not answer within 2 seconds.' }
+  ]
+  const settings = [
+    { name: 'options.txt', size: 4100, level: 'ready', reason: 'Copied. The version: line changes from 3955 to 4189 so ' + target + ' knows which version wrote it.', details: [], action: null },
+    { name: 'config (86 files)', size: 1800000, level: 'ready', reason: 'Copied exactly as they are. Berger never merges or edits them and keeps any keys it does not know. A mod that changed its config format may ignore or reset its file.', details: [], action: null },
+    { name: 'Not copied', size: 210000000, level: 'ready', reason: 'These stay with the original pack, which is never changed.', details: ['logs: Old logs.', 'crash-reports: Old crash reports.', 'screenshots: Screenshots stay with the original pack. Nothing is lost.', 'session.lock: never copied, it only means a world is open.'], action: null }
+  ]
+  const lv = (l) => [...rp, ...sh, ...worlds, ...settings].filter((r) => r.level === l).length
+  summary.caution = lv('caution')
+  summary.problem = lv('problem')
+  return {
+    schema: 1, generated_at: 1765000000, source: { id: 'survival', name: 'Survival+', loader: 'fabric', mc_version: '1.21.1' },
+    target: { mc_version: target, loader: 'fabric', new_name: `Survival+ (${target})`, data_version: 4189, resource_format: 46, loader_build: '0.16.9', loader_ok: true },
+    options, mods: all, resource_packs: rp, shaders: sh, worlds, servers, settings, summary,
+    readiness: Math.round(((summary.ready + summary.replaced) / summary.mods) * 100), notes: []
+  }
+}
+
 const mock = {
   list_instances: () => [
     { id: 'survival', name: 'Survival+', loader: 'fabric', mc_version: '1.21.1', favorite: true, ready: true, overrides: {}, created: 3, tags: ['fabric', 'friends'], playtime_secs: 41520, last_played: 1765000000, shared_mods: null, cover: true, notes: '', mute_updates: false },
@@ -29,10 +87,8 @@ const mock = {
   pack_counts: () => ({ survival: 128, 'tech-pack': 214, 'cozy-farm': 0 }),
   installed_projects: () => ['b'],
   install_project: () => [{ title: 'Sodium' }, { title: 'Fabric API' }],
-  upgrade_check: () => ({
-    rows: [{ file: 'sodium.jar', status: 'ready', to: '0.6.1' }, { file: 'deepstorage.jar', status: 'beta', to: '5.1.0-beta.2' }, { file: 'mapview.jar', status: 'waiting', to: null }],
-    summary: { ready: 1, beta: 1, waiting: 1 }
-  }),
+  upgrade_preview: ({ target, options }) => mockPlan(target, options ?? {}),
+  export_upgrade_plan: ({ plan }) => 'C:\\Users\\you\\AppData\\Roaming\\berger-launcher\\exports\\upgrade-plan ' + plan.target.new_name,
   create_instance: ({ name, loader, mcVersion }) => ({ id: name.toLowerCase(), name, loader, mc_version: mcVersion, favorite: false, ready: false, overrides: {}, created: Date.now() }),
   install_game: () => null, set_favorite: () => null, delete_instance: () => null,
   list_content: ({ kind }) => sample[kind] ?? [],

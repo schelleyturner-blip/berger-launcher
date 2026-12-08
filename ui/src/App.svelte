@@ -31,6 +31,8 @@
 
   const openPack = (p) => { pack = p; screen = 'pack' }
   const openUpgrade = (p) => { pack = p; screen = 'upgrade' }
+  // The new pack from an upgrade is not in the list yet, so reload the list before opening it.
+  const openNew = async (id) => { packs = (await call('list_instances').catch(() => packs)) ?? packs; openById(id) }
   const openBrowse = (p) => { pack = p; screen = 'browse' }
   const openById = (id) => { const p = packs.find((x) => x.id === id); if (p) openPack(p) }
   // Upgrade Center and Browse work on one pack. With none chosen yet, take the first.
@@ -202,7 +204,7 @@
       {:else if screen === 'settings'}<Settings />
       {:else if pack}
         {#if screen === 'pack'}{#key pack.id}<Pack {pack} onbrowse={openBrowse} onupgrade={openUpgrade} onaccount={() => (screen = 'accounts')} onopen={openPack} onrefresh={refresh} />{/key}
-        {:else}{#key pack.id}<Upgrade {pack} onback={() => openPack(pack)} />{/key}{/if}
+        {:else}{#key pack.id}<Upgrade {pack} onback={() => openPack(pack)} onopen={openNew} />{/key}{/if}
       {/if}
     </main>
   </div>

@@ -18,7 +18,7 @@ pub fn load(inst_dir: &Path) -> Vec<Record> {
     fs::read(inst_dir.join("installed.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
 }
 
-fn save(inst_dir: &Path, records: &[Record]) -> Result<()> {
+pub(crate) fn save(inst_dir: &Path, records: &[Record]) -> Result<()> {
     fs::write(inst_dir.join("installed.json"), serde_json::to_vec_pretty(records)?)?;
     Ok(())
 }

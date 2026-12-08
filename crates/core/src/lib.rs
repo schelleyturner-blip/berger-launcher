@@ -84,6 +84,8 @@ impl Core {
         if old.is_dir() && !dirs.profiles().exists() {
             std::fs::rename(&old, dirs.profiles())?;
         }
+        // Anything left here is a half-written file from a run that was interrupted.
+        let _ = std::fs::remove_dir_all(dirs.tmp());
         let http = reqwest::Client::builder().user_agent(USER_AGENT).build()?;
         Ok(Self {
             instances: instance::Store::open(dirs.profiles())?,
@@ -568,6 +570,8 @@ mod tests {
         is_send(core.scan_updates());
         is_send(core.app_update());
         is_send(upgrade::preview::preview(&core, "x", "1.21.4", Default::default(), &|_| {}));
+        let notify: upgrade::run::Notify = std::sync::Arc::new(|_| {});
+        is_send(upgrade::run::run(&core, &upgrade::run::Live, upgrade::run::Request { id: "x".into(), target: "1.21.4".into(), options: Default::default() }, notify, std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false))));
         let rep2 = download::quiet();
         is_send(core.finish_import("x", std::path::Path::new("x"), &rep2));
         let ev: play::Events = std::sync::Arc::new(|_| {});

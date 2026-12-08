@@ -13,7 +13,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-fn entries(dir: &Path) -> Vec<(String, PathBuf, bool)> {
+pub(crate) fn entries(dir: &Path) -> Vec<(String, PathBuf, bool)> {
     let mut v: Vec<_> = fs::read_dir(dir)
         .into_iter()
         .flatten()
@@ -240,8 +240,8 @@ impl Level {
 // ---- Settings and everything else ----
 
 /// Folders and files the preview treats specially, or leaves behind.
-const HANDLED: [&str; 7] = ["mods", "resourcepacks", "shaderpacks", "saves", "config", "options.txt", "servers.dat"];
-const LEFT_BEHIND: [(&str, &str); 6] = [
+pub(crate) const HANDLED: [&str; 7] = ["mods", "resourcepacks", "shaderpacks", "saves", "config", "options.txt", "servers.dat"];
+pub(crate) const LEFT_BEHIND: [(&str, &str); 6] = [
     ("logs", "Old logs."),
     ("crash-reports", "Old crash reports."),
     ("backups", "Berger's backups of the original pack stay with it."),
@@ -250,7 +250,7 @@ const LEFT_BEHIND: [(&str, &str); 6] = [
     ("screenshots", "Screenshots stay with the original pack. Nothing is lost."),
 ];
 /// Berger's own files for the pack. The new pack gets its own.
-const OWN: [&str; 3] = ["instance.json", "installed.json", "cover.jpg"];
+pub(crate) const OWN: [&str; 3] = ["instance.json", "installed.json", "cover.jpg"];
 
 pub fn settings(pack: &Path, target: &str, rel: Option<&Release>) -> Vec<AssetRow> {
     let mut out = vec![];

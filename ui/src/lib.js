@@ -87,6 +87,12 @@ const mock = {
   pack_counts: () => ({ survival: 128, 'tech-pack': 214, 'cozy-farm': 0 }),
   installed_projects: () => ['b'],
   install_project: () => [{ title: 'Sodium' }, { title: 'Fabric API' }],
+  upgrade_incomplete: () => (typeof window !== 'undefined' && window.__mockLeft ? window.__mockLeft : []),
+  upgrade_cancel: () => { if (typeof window !== 'undefined') window.__cancelled = true; return true },
+  upgrade_rollback: () => null,
+  upgrade_report: () => null,
+  upgrade_test_launch: () => ({ passed: true, outcome: 'The game was still running after 120 seconds.', code: null, secs: 120, log_tail: [] }),
+  upgrade_run: ({ id, target }) => mockRun(id, target),
   upgrade_preview: ({ target, options }) => mockPlan(target, options ?? {}),
   export_upgrade_plan: ({ plan }) => 'C:\\Users\\you\\AppData\\Roaming\\berger-launcher\\exports\\upgrade-plan ' + plan.target.new_name,
   create_instance: ({ name, loader, mcVersion }) => ({ id: name.toLowerCase(), name, loader, mc_version: mcVersion, favorite: false, ready: false, overrides: {}, created: Date.now() }),
@@ -165,6 +171,43 @@ const mock = {
   app_update: () => ({ version: '0.2.0', url: 'https://github.com/schelleyturner-blip/berger-launcher/releases/tag/v0.2.0' }),
   skin_file_data: () => SKIN,
   detect_java: () => [{ path: 'C:\\Program Files\\Eclipse Adoptium\\jdk-21\\bin\\java.exe', version: '21.0.5', managed: false }]
+}
+
+// A fake upgrade for browser previews. window.__mockRun picks what happens: 'done' (default), 'fail' or 'hold' (waits for Cancel).
+async function mockRun(id, target) {
+  const w = typeof window !== 'undefined' ? window : {}
+  const mode = w.__mockRun ?? 'done'
+  const names = ['Preflight', 'Create Instance', 'Install Loader', 'Download Mods', 'Copy Assets', 'Backup & Copy Worlds', 'Verify & Health Check']
+  const emit = (stage, state, message = '', done = 0, total = 0) => w.__emit?.('upgrade-run', { source_id: id, new_id: 'survival-1-21-4', stage, name: names[stage], state, done, total, message })
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+  for (let i = 0; i <= 6; i++) {
+    if (mode === 'hold' && i === 3) {
+      emit(3, 'running', 'Sodium', 94, 202)
+      while (!w.__cancelled) await wait(50)
+      w.__cancelled = false
+      emit(3, 'cancelled', 'Cancelled.')
+      return { new_id: 'survival-1-21-4', status: 'cancelled', report: null }
+    }
+    if (mode === 'fail' && i === 3) {
+      emit(3, 'failed', '2 of 202 mods could not be downloaded.')
+      throw '2 of 202 mods could not be downloaded: Sodium (checksum mismatch); Lithium (timed out). Run the upgrade again to retry just those.'
+    }
+    emit(i, 'done', ['Checked.', 'Created Survival (1.21.4).', 'fabric 0.16.9 is installed.', '202 mods downloaded and checked.', '3 resource packs, 1 shader packs, 41 config files copied.', '3 worlds backed up (1,204 files, checked) and copied.', '8 checks passed.'][i])
+    await wait(w.__fast ? 0 : 150)
+  }
+  const plan = mockPlan(target, {})
+  const s = plan.summary
+  return {
+    new_id: 'survival-1-21-4', status: 'done',
+    report: {
+      schema: 1, source: plan.source, new_pack: { id: 'survival-1-21-4', name: plan.target.new_name }, preview: s,
+      outcome: { ready: s.ready, replaced: s.replaced, added: s.added, beta: s.beta, no_target: s.no_target, bundled: s.bundled, installed: s.ready + s.replaced + s.added },
+      counts_match_preview: true,
+      mods_skipped: plan.mods.filter((m) => ['no_target', 'beta'].includes(m.verdict)).map((m) => ({ title: m.title, verdict: m.verdict === 'beta' ? 'Beta' : 'NoTarget', reason: m.reason })),
+      copied: {}, worlds: [{ name: 'Creative Build', files: 412, bytes: 88000000 }], world_backup: { path: 'C:\\Users\\you\\AppData\\Roaming\\berger-launcher\\upgrade-backups\\survival-1-21-4\\worlds.zip', verified: true },
+      checks: Array.from({ length: 8 }, (_, i) => ({ name: 'Check ' + i, ok: true, detail: '' })), warnings: [], source_unchanged: true, test_launch: null
+    }
+  }
 }
 
 export async function call(cmd, args = {}) {

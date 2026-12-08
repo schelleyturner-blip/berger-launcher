@@ -15,7 +15,8 @@ sha1 = "0.10"
 thiserror = "2"
 directories = "6"
 zip = { version = "2", default-features = false, features = ["deflate"] }
-sysinfo = { version = "0.33", default-features = false, features = ["system"] }
+# "disk" lets the upgrade check there is room for the new pack before it starts
+sysinfo = { version = "0.33", default-features = false, features = ["system", "disk"] }
 
 base64 = "0.22"
 # SHA-512 for Modrinth lookups (the spec asks for it) and a SQLite file for the audit cache (the spec asks for audit.db)

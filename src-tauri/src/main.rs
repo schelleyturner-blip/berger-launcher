@@ -255,6 +255,47 @@ async fn export_upgrade_plan(core: Shared<'_>, plan: upgrade::Plan) -> Res<Strin
     Ok(dir.to_string_lossy().into_owned())
 }
 
+// ---- Upgrading (Phase 3) ----
+
+/// Builds the new pack from a plan. Progress comes as "upgrade-run" events. Running it again on an unfinished upgrade resumes it.
+#[tauri::command]
+async fn upgrade_run(app: AppHandle, core: Shared<'_>, id: String, target: String, options: Option<upgrade::plan::Options>) -> Res<upgrade::run::RunResult> {
+    let notify: upgrade::run::Notify = Arc::new(move |e| {
+        let _ = app.emit("upgrade-run", e);
+    });
+    let req = upgrade::run::Request { id, target, options: options.unwrap_or_default() };
+    upgrade::run::run(&core, &upgrade::run::Live, req, notify, Arc::new(std::sync::atomic::AtomicBool::new(false))).await.map_err(s)
+}
+
+#[tauri::command]
+fn upgrade_cancel(core: Shared, id: String) -> bool {
+    upgrade::run::cancel(&core, &id)
+}
+
+#[tauri::command]
+fn upgrade_incomplete(core: Shared) -> Vec<upgrade::run::Incomplete> {
+    upgrade::run::incomplete(&core)
+}
+
+/// Deletes the new pack an upgrade made (and its world backup). Refuses anything else, and never touches the original.
+#[tauri::command]
+async fn upgrade_rollback(core: Shared<'_>, new_id: String) -> Res<()> {
+    let c = core.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || upgrade::run::rollback(&c, &new_id)).await.map_err(s)?.map_err(s)
+}
+
+#[tauri::command]
+fn upgrade_report(core: Shared, new_id: String) -> Option<upgrade::run::UpgradeReport> {
+    let dir = core.instances.dir(&new_id).ok()?;
+    serde_json::from_slice(&std::fs::read(dir.join(upgrade::run::REPORT_FILE)).ok()?).ok()
+}
+
+/// Starts the new pack for up to `secs` seconds (at most 120), stops it, and records whether it stayed up.
+#[tauri::command]
+async fn upgrade_test_launch(core: Shared<'_>, new_id: String, account: Option<String>, secs: Option<u64>) -> Res<upgrade::run::TestLaunch> {
+    upgrade::run::test_launch(core.inner(), &new_id, account.as_deref(), secs.unwrap_or(120).clamp(10, 120)).await.map_err(s)
+}
+
 // ---- Playing ----
 
 #[derive(Clone, Serialize)]
@@ -625,6 +666,12 @@ fn main() {
             resource_summary,
             pack_counts,
             upgrade_preview,
+            upgrade_run,
+            upgrade_cancel,
+            upgrade_incomplete,
+            upgrade_rollback,
+            upgrade_report,
+            upgrade_test_launch,
             export_upgrade_plan,
             launch,
             kill_game,

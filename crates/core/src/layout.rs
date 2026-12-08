@@ -38,6 +38,11 @@ impl Dirs {
         self.root.join("settings.json")
     }
     /// Jar Audit's cache of registry answers and scans.
+    /// The one folder for half-written files. Emptied every time the app starts, so a crash never leaves clutter.
+    pub fn tmp(&self) -> PathBuf {
+        self.root.join("berger-tmp")
+    }
+
     pub fn audit_db(&self) -> PathBuf {
         self.root.join("audit.db")
     }

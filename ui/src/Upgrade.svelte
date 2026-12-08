@@ -1,8 +1,10 @@
 <script>
   import { call, listen, loaderLabel, fmtSize } from './lib.js'
   import { say, setBar } from './store.svelte.js'
+  import UpgradeRun from './UpgradeRun.svelte'
+  import Confirm from './Confirm.svelte'
   import { newer, needsLook, worst, verdictDot, levelDot, verdictLabel, levelLabel } from './upgrade.js'
-  let { pack, onback } = $props()
+  let { pack, onback, onopen } = $props()
 
   let versions = $state([])
   let target = $state('')
@@ -15,6 +17,12 @@
   let open = $state({ mods: true })
   let row = $state('')
   let exporting = $state(false)
+  let confirming = $state(false)
+  let testFirst = $state(false)
+  let run = $state(null) // { target, options, test } while an upgrade is shown
+  let left = $state([]) // unfinished upgrades of this pack
+  let deleteTarget = $state(null)
+  let deleting = $state(false)
   let seq = 0
 
   const sections = [
@@ -56,6 +64,31 @@
     } catch (e) { error = String(e) }
   }
   init()
+  const findLeft = () => call('upgrade_incomplete').then((l) => (left = (l ?? []).filter((i) => i.source_id === pack.id))).catch(() => {})
+  findLeft()
+
+  function begin() {
+    confirming = false
+    run = { target, options: $state.snapshot(options), test: testFirst }
+  }
+  function resume(i) {
+    run = { target: i.target, options: { add: [], allow_beta: [], pick: {} }, test: false }
+  }
+  async function removeLeft() {
+    deleting = true
+    try {
+      await call('upgrade_rollback', { newId: deleteTarget.new_id })
+      say(`Deleted ${deleteTarget.name}. ${pack.name} was not touched.`)
+      deleteTarget = null
+      await findLeft()
+    } catch (e) { say(String(e), true); deleteTarget = null }
+    deleting = false
+  }
+  function leave(deleted) {
+    run = null
+    findLeft()
+    if (deleted) load()
+  }
 
   // Choices the person makes in a drawer change the options and run the same read-only preview again.
   const addMod = (slug) => { if (!options.add.includes(slug)) { options.add = [...options.add, slug]; load() } }
@@ -88,6 +121,9 @@
   const rowId = (k, i) => `${k}-${i}`
 </script>
 
+{#if run}
+  <UpgradeRun {pack} start={run} onexit={leave} {onopen} />
+{:else}
 <section class="page flush" aria-busy={busy}>
   <div class="ttl">
     <div>
@@ -98,6 +134,18 @@
       <select class="in tnum" bind:value={target} onchange={pickTarget} disabled={!versions.length} aria-label="Target version">{#each versions as v}<option>{v}</option>{/each}</select>
     </label>
   </div>
+
+  {#each left as i (i.new_id)}
+    <div class="panel unfinished" role="group" aria-label="Unfinished upgrade">
+      <div>
+        <div><b>{i.name}</b> was not finished <span class="chip warn">incomplete</span></div>
+        <div class="meta">It stopped at {i.stage}: {i.message} {pack.name} was not changed.</div>
+      </div>
+      <span class="grow"></span>
+      <button class="btn bad" onclick={() => (deleteTarget = i)}>Delete {i.name}</button>
+      <button class="btn primary" onclick={() => resume(i)}>Resume</button>
+    </div>
+  {/each}
 
   {#if error}<div class="err" role="alert">{error}</div>{/if}
   <div class="meta" role="status" aria-live="polite">{#if busy}{progress || 'Checking the pack...'}{/if}</div>
@@ -224,9 +272,32 @@
     <button class="btn" onclick={onback}>Cancel</button>
     <span class="grow"></span>
     <button class="btn" disabled={!plan || busy || exporting} onclick={exportPlan} title="Saves upgrade-plan.md and upgrade-plan.json next to Berger's other exports. Your pack is not touched.">Export Plan</button>
-    <button class="btn primary lg" disabled title="Running the upgrade is the next stage. This page only shows what it would do, and changes nothing.">Upgrade</button>
+    <button class="btn primary lg" disabled={!plan || busy || !plan.target.loader_ok} onclick={() => (confirming = true)}>Upgrade to {plan?.target.mc_version ?? target}</button>
   </div>
 </section>
+
+{#if confirming && plan}
+  <Confirm title="Create {plan.target.new_name}?" confirmLabel="Upgrade to {plan.target.mc_version}" oncancel={() => (confirming = false)} onconfirm={begin}>
+    {@const sm = plan.summary}
+    <p style="margin:0">Berger will build <b>{plan.target.new_name}</b> as a new pack. <b>{plan.source.name}</b> is only read and stays exactly as it is.</p>
+    <ul class="plain">
+      <li>{sm.ready + sm.replaced + sm.added} mods are downloaded and checked against their checksums.</li>
+      {#if sm.beta + sm.no_target}<li>{sm.beta + sm.no_target} mods have no usable build and are left out. The report lists each one.</li>{/if}
+      <li>{plan.worlds.length ? `${plan.worlds.length} ${plan.worlds.length === 1 ? 'world is' : 'worlds are'} fully backed up and checked before any of ${plan.worlds.length === 1 ? 'it is' : 'them are'} copied.` : 'There are no worlds to copy.'}</li>
+      <li>Resource packs, shaders, config, server list and options are copied.</li>
+    </ul>
+    <label class="chk"><input type="checkbox" bind:checked={testFirst} /> Test launch for up to 120 seconds when it finishes</label>
+    <span class="meta">You can cancel any time. A stopped upgrade can be resumed or deleted.</span>
+  </Confirm>
+{/if}
+
+{#if deleteTarget}
+  <Confirm title="Delete the unfinished pack?" confirmLabel="Delete {deleteTarget.name}" danger busy={deleting} oncancel={() => (deleteTarget = null)} onconfirm={removeLeft}>
+    <p style="margin:0">This deletes <b>{deleteTarget.name}</b> and the world backup Berger made for it. {pack.name} is not touched.</p>
+    <p style="margin:0">This cannot be undone.</p>
+  </Confirm>
+{/if}
+{/if}
 
 <style>
   .page.flush{padding-bottom:0;gap:16px}
@@ -266,4 +337,7 @@
   .alt .btn{justify-self:end}
   .actions{position:sticky;bottom:0;margin:auto -32px 0;padding:12px 32px;display:flex;align-items:center;gap:8px;background:var(--bg-base);border-top:1px solid var(--line)}
   .grow{flex:1}
+  .unfinished{display:flex;align-items:center;gap:12px;padding:12px 16px;font-size:13px}
+  .plain{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:4px}
+  .chk{display:flex;align-items:center;gap:8px;color:var(--text-1)}
 </style>

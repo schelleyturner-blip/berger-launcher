@@ -47,6 +47,15 @@ pub fn read(pack_dir: &Path, name: &str) -> Result<String> {
     Ok(format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(fs::read(path)?)))
 }
 
+/// Where one screenshot is on disk, after checking the name is a plain image name.
+pub fn path(pack_dir: &Path, name: &str) -> Result<std::path::PathBuf> {
+    let name = safe_name(name)?;
+    if !is_image(name) {
+        return Err(Error::Other("Not an image".into()));
+    }
+    Ok(pack_dir.join("screenshots").join(name))
+}
+
 pub fn delete(pack_dir: &Path, name: &str) -> Result<()> {
     let name = safe_name(name)?;
     if !is_image(name) {

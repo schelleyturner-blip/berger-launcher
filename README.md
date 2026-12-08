@@ -11,7 +11,10 @@ A free, open-source Minecraft launcher built in Rust. Not an official Minecraft 
 - Automatic backups before every change, with one-click restore.
 - Crash and log viewer with plain-language explanations.
 - Shared mods folders, tags, pinned packs, playtime, screenshots gallery, Ctrl K jump.
-- Microsoft sign-in (device code) with several accounts, skins and capes.
+- Microsoft sign-in (device code) with several accounts, skins and capes, with a 3D skin preview you can turn.
+- Import packs from Prism, MultiMC and the CurseForge app. The originals are never touched.
+- Pack cover art, rename, notes and copy.
+- Update notices for mods and for Berger itself, each with an on/off switch (and a per-pack mute). Notices show inside the app.
 
 Playing needs a Microsoft sign-in. That needs your own Azure app ID (paste it in Settings) and Mojang's approval for that app. Until Mojang approves, sign-in stops with a clear message and Play stays unusable. Berger has no offline accounts.
 

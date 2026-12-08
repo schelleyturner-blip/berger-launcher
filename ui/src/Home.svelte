@@ -1,6 +1,7 @@
 <script>
   import { call, loaderLabel, onDrop, fmtTime } from './lib.js'
   import { installs, games, say, play } from './store.svelte.js'
+  import Cover from './Cover.svelte'
   let { onopen, onupgrade, onaccount } = $props()
 
   let packs = $state([])
@@ -11,6 +12,8 @@
   let useShared = $state(false)
   let filter = $state('')
   let incoming = $state(null) // a .mrpack that was dropped: { path, report }
+  let others = $state(null) // instances found in other launchers, or a dropped instance folder
+  let scanning = $state(false)
   let over = $state(false)
   const loaders = [['fabric', 'Fabric'], ['quilt', 'Quilt'], ['neoforge', 'NeoForge'], ['forge', 'Forge'], ['vanilla', 'Vanilla']]
 
@@ -54,12 +57,31 @@
       else if (e.type === 'drop') {
         over = false
         const path = e.paths?.find((p) => /\.mrpack$/i.test(p))
-        if (!path) return e.paths?.length && say('Drop mods onto a pack. Drop a .mrpack here to import it.', true)
+        if (!path) {
+          const found = (await Promise.all((e.paths ?? []).map((p) => call('check_launcher_folder', { path: p }).catch(() => null)))).filter(Boolean)
+          if (found.length) others = found
+          else if (e.paths?.length) say('Drop mods onto a pack. Drop a .mrpack or another launcher\'s instance folder here to import it.', true)
+          return
+        }
         try { incoming = { path, report: await call('check_mrpack', { path }) } } catch (err) { say(String(err), true) }
       }
     }).then((f) => (off = f))
     return () => off?.()
   })
+  async function findOthers() {
+    scanning = true
+    others = (await call('scan_launchers').catch(() => [])) ?? []
+    scanning = false
+    if (!others.length) say('No Prism, MultiMC or CurseForge instances found in the usual places. Drop an instance folder onto this window instead.', true)
+  }
+  async function importOther(f) {
+    try {
+      const p = await call('import_launcher', { path: f.path })
+      others = null
+      say(`Importing ${p.name}. Your original is not touched.`)
+      await load()
+    } catch (e) { say(String(e), true) }
+  }
   async function doImport() {
     try {
       const p = await call('import_mrpack', { path: incoming.path })
@@ -73,8 +95,24 @@
 <section class="page">
   <div style="display:flex;justify-content:space-between;align-items:center">
     <h1>Home</h1>
-    <button class="btn light" onclick={openForm}>+ New pack</button>
+    <div style="display:flex;gap:8px">
+      <button class="btn" onclick={findOthers} disabled={scanning}>{scanning ? 'Looking...' : 'Import'}</button>
+      <button class="btn light" onclick={openForm}>+ New pack</button>
+    </div>
   </div>
+
+  {#if others?.length}
+    <div class="card form col">
+      <div style="display:flex;justify-content:space-between;align-items:center"><div style="font-weight:600">Import from another launcher</div><button class="btn" onclick={() => (others = null)}>Close</button></div>
+      <div class="muted" style="font-size:13px">Berger copies the mods, config, worlds, resource packs and settings. The original stays exactly as it is. You can also drop an instance folder on this window.</div>
+      {#each others as f (f.path)}
+        <div class="line other">
+          <div style="flex:1;min-width:0"><b>{f.name}</b> <span class="muted mono" style="font-size:12px">{loaderLabel[f.loader] ?? f.loader} {f.mc_version} · {f.mods} {f.mods === 1 ? 'mod' : 'mods'} · {f.source}</span></div>
+          <button class="btn accent" onclick={() => importOther(f)}>Import</button>
+        </div>
+      {/each}
+    </div>
+  {/if}
 
   {#if incoming}
     <div class="card form col">
@@ -126,7 +164,7 @@
   {#if packs.length === 0 && !adding}
     <div class="card empty">
       <div style="font-weight:600">No packs yet</div>
-      <div class="muted">A pack is its own Minecraft setup with its own mods, shaders and worlds. Berger downloads the game for it. Have a .mrpack file? Drop it here.</div>
+      <div class="muted">A pack is its own Minecraft setup with its own mods, shaders and worlds. Berger downloads the game for it. Have a .mrpack file, or a pack in another launcher? Drop it here, or press Import.</div>
       <button class="btn solid" onclick={openForm}>Create a pack</button>
     </div>
   {/if}
@@ -136,6 +174,7 @@
       {@const e = installs[p.id]}
       {@const ready = p.ready || e?.state === 'done'}
       <div class="card pack">
+        <div class="covw"><Cover pack={p} height={92} radius={5} /></div>
         <button class="open" onclick={() => onopen(p)} aria-label="Open {p.name}">
           <div class="mono badge">{p.name[0]}</div>
           <div style="flex:1;min-width:0">
@@ -172,7 +211,7 @@
   </div>
 </section>
 
-{#if over}<div class="overlay"><div><b>Drop a .mrpack to import it</b></div></div>{/if}
+{#if over}<div class="overlay"><div><b>Drop a .mrpack or an instance folder to import it</b></div></div>{/if}
 
 <style>
   .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px}
@@ -183,7 +222,8 @@
   .star.on{color:var(--accent)}
   .state{grid-column:1/-1;display:flex;flex-direction:column;gap:6px;min-height:26px}
   .state:has(.chip){flex-direction:row;align-items:center;justify-content:space-between}
-  .pack > div:last-child{grid-column:1/-1}
+  .pack > div:last-child,.covw{grid-column:1/-1}
+  .other{padding:6px 0;border-top:1px solid var(--line)}
   .form{display:flex;gap:10px;padding:14px}
   .form.col{flex-direction:column}
   .line{display:flex;gap:10px;align-items:center}

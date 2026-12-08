@@ -35,6 +35,15 @@ pub struct Instance {
     /// Name of a shared mods folder this pack uses instead of its own.
     #[serde(default)]
     pub shared_mods: Option<String>,
+    /// True when the pack has cover art (`cover.jpg` in its folder).
+    #[serde(default)]
+    pub cover: bool,
+    /// Free text the person keeps about the pack.
+    #[serde(default)]
+    pub notes: String,
+    /// Skip this pack when looking for mod updates to tell the person about.
+    #[serde(default)]
+    pub mute_updates: bool,
 }
 
 /// Instances live as folders: `<root>/<id>/instance.json` plus the game folders.
@@ -116,7 +125,7 @@ impl Store {
             overrides: Overrides::default(),
             playtime_secs: 0,
             last_played: 0,
-            shared_mods: None,
+            shared_mods: None, cover: false, notes: String::new(), mute_updates: false,
         };
         self.save(&inst)?;
         Ok(inst)
@@ -169,6 +178,29 @@ impl Store {
         self.save(&inst)
     }
 
+    /// The name shown in the app. The folder name stays the same, so nothing on disk moves.
+    pub fn rename(&self, id: &str, name: &str) -> Result<()> {
+        let name = name.trim();
+        if name.is_empty() || name.chars().count() > 60 || name.contains(char::is_control) {
+            return Err(Error::Other("A pack name needs 1 to 60 characters.".into()));
+        }
+        let mut inst = self.get(id)?;
+        inst.name = name.into();
+        self.save(&inst)
+    }
+
+    pub fn set_notes(&self, id: &str, notes: &str) -> Result<()> {
+        let mut inst = self.get(id)?;
+        inst.notes = notes.chars().take(2000).collect();
+        self.save(&inst)
+    }
+
+    pub fn set_mute_updates(&self, id: &str, mute: bool) -> Result<()> {
+        let mut inst = self.get(id)?;
+        inst.mute_updates = mute;
+        self.save(&inst)
+    }
+
     pub fn delete(&self, id: &str) -> Result<()> {
         let dir = self.dir(id)?;
         // If the mods folder is a link to a shared folder, remove only the link, never the shared files.
@@ -203,6 +235,21 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("berger-inst-{}-{tag}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         (Store::open(dir.clone()).unwrap(), dir)
+    }
+
+    #[test]
+    fn rename_notes_and_mute() {
+        let (s, dir) = store("edit");
+        let a = s.create("Survival", "fabric", "1.21.1").unwrap();
+        s.rename(&a.id, "  Survival Reborn ").unwrap();
+        s.set_notes(&a.id, &"x".repeat(3000)).unwrap();
+        s.set_mute_updates(&a.id, true).unwrap();
+        let got = s.get(&a.id).unwrap();
+        assert_eq!((got.name.as_str(), got.id.as_str(), got.notes.len(), got.mute_updates), ("Survival Reborn", "survival", 2000, true));
+        assert!(s.rename(&a.id, "   ").is_err());
+        assert!(s.rename(&a.id, &"n".repeat(61)).is_err());
+        assert!(s.rename(&a.id, "a\u{7}b").is_err());
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]

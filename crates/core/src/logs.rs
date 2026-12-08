@@ -81,6 +81,13 @@ pub fn explain(log: &str) -> Vec<Finding> {
     if has("EXCEPTION_ACCESS_VIOLATION") || has("GLFW error") || has("OpenGL") && has("Failed") {
         out.push(find("Graphics problem", "Update your graphics driver. If you use shaders or a rendering mod, try without them."));
     }
+    // Fabric, Quilt, Forge and NeoForge crash reports name the mods they suspect.
+    if let Some(list) = log.lines().find_map(|l| l.trim().strip_prefix("Suspected Mods:")) {
+        let mods: Vec<String> = list.split("),").map(str::trim).filter(|m| !m.is_empty() && !m.eq_ignore_ascii_case("none")).map(|m| if m.contains('(') && !m.ends_with(')') { format!("{m})") } else { m.to_owned() }).take(5).collect();
+        if !mods.is_empty() {
+            out.insert(0, find("The crash points at", format!("{}\nTry turning it off in the Mods tab, or update it. \"Find the crashing mod\" in Health can confirm it.", mods.join(", "))));
+        }
+    }
     if let Some(line) = log.lines().find(|l| l.trim_start().starts_with("Description:")) {
         out.push(find("What the game says", line.trim().trim_start_matches("Description:").trim()));
     }
@@ -131,5 +138,10 @@ mod tests {
         let f = explain("Mixin apply failed sodium.mixins.json:core.Foo -> bar");
         assert!(f[0].detail.contains("sodium.mixins.json"));
         assert!(explain("all fine").is_empty());
+        let f = explain("Suspected Mods: Sodium (sodium), Create (create)\nDescription: Rendering");
+        assert_eq!(f[0].title, "The crash points at");
+        assert!(f[0].detail.starts_with("Sodium (sodium), Create (create)"));
+        assert!(explain("Suspected Mods: None").is_empty());
+        assert!(explain("\tSuspected Mods: NONE").is_empty());
     }
 }

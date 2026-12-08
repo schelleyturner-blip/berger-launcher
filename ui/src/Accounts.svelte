@@ -1,10 +1,12 @@
 <script>
   import { call, onDrop } from './lib.js'
   import { accounts, loadAccounts, say } from './store.svelte.js'
+  import Skin3D from './Skin3D.svelte'
 
   let code = $state(null) // the device code while someone is signing in
   let profile = $state(null)
   let variant = $state('classic')
+  let pending = $state(null) // a skin file that was dropped: { path, data }
   let over = $state(false)
   let timer
   const active = $derived(accounts.list.find((a) => a.active) ?? accounts.list[0])
@@ -41,6 +43,9 @@
 
   async function use(a) { await call('set_active_account', { id: a.id }); await loadAccounts() }
   async function remove(a) { await call('remove_account', { id: a.id }); await loadAccounts() }
+  async function upload() {
+    try { await call('upload_skin', { account: active.id, path: pending.path, variant }); pending = null; say('Skin uploaded.'); await loadProfile() } catch (e) { say(String(e), true) }
+  }
   async function cape(id) {
     try { await call('set_cape', { account: active.id, cape: id }); await loadProfile() } catch (e) { say(String(e), true) }
   }
@@ -55,7 +60,7 @@
         over = false
         const f = e.paths?.find((p) => /\.png$/i.test(p))
         if (!f || !active) return say('Drop a skin as a .png file after signing in.', true)
-        try { await call('upload_skin', { account: active.id, path: f, variant }); say('Skin uploaded.'); await loadProfile() } catch (err) { say(String(err), true) }
+        try { pending = { path: f, data: await call('skin_file_data', { path: f }) } } catch (err) { say(String(err), true) }
       }
     }).then((f) => (off = f))
     return () => off?.()
@@ -101,15 +106,25 @@
   {#if active}
     <div class="label">SKIN AND CAPE</div>
     <div class="card box">
-      {#if skin}
-        <div style="display:flex;gap:16px;align-items:center">
-          <div class="skin" style="background-image:url({skin.url})" aria-label="Current skin"></div>
-          <div class="muted">Current skin ({skin.variant?.toLowerCase() || 'classic'} arms).</div>
+      <div class="show">
+        <div style="width:240px;flex-shrink:0">
+          {#if pending}<Skin3D src={pending.data} slim={variant === 'slim'} />
+          {:else if skin?.url}<Skin3D src={skin.url} slim={skin.variant === 'SLIM'} />{/if}
         </div>
-      {/if}
-      <div style="display:flex;gap:10px;align-items:center">
-        <span class="muted">Drop a .png onto this window to change it. Arms:</span>
-        <select class="in" bind:value={variant} aria-label="Arm style"><option value="classic">Classic</option><option value="slim">Slim</option></select>
+        <div style="display:flex;flex-direction:column;gap:10px;align-items:flex-start;flex:1">
+          {#if pending}
+            <div style="font-weight:600">Preview of the new skin</div>
+            <div class="muted">Drag the model to turn it. Nothing changes until you upload.</div>
+            <div style="display:flex;gap:10px;align-items:center">
+              <span class="muted">Arms:</span>
+              <select class="in" bind:value={variant} aria-label="Arm style"><option value="classic">Classic</option><option value="slim">Slim</option></select>
+            </div>
+            <div style="display:flex;gap:8px"><button class="btn solid" onclick={upload}>Upload this skin</button><button class="btn" onclick={() => (pending = null)}>Cancel</button></div>
+          {:else}
+            <div class="muted">Your current skin{skin ? ` (${skin.variant?.toLowerCase() || 'classic'} arms)` : ''}. Drag it to turn it.</div>
+            <div class="muted">To change it, drop a 64 by 64 .png skin onto this window. You will see it in 3D first.</div>
+          {/if}
+        </div>
       </div>
       {#if profile?.capes?.length}
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
@@ -122,13 +137,13 @@
   {/if}
 </section>
 
-{#if over}<div class="overlay"><b>Drop to upload this skin</b></div>{/if}
+{#if over}<div class="overlay"><b>Drop to preview this skin</b></div>{/if}
 
 <style>
   .box{padding:16px;display:flex;flex-direction:column;gap:12px}
   .big{font-size:34px;letter-spacing:.2em;font-weight:700;color:var(--accent)}
   .row{display:flex;align-items:center;gap:14px;padding:10px 14px}
   .head{width:32px;height:32px;border-radius:4px;background:var(--line);display:flex;align-items:center;justify-content:center;font-weight:600;text-transform:uppercase}
-  .skin{width:64px;height:64px;background-size:512px 512px;background-position:-64px -64px;image-rendering:pixelated;border:1px solid var(--line2);border-radius:4px;background-color:var(--bg)}
+  .show{display:flex;gap:20px;align-items:center}
   .overlay{position:fixed;inset:0;left:232px;background:rgba(12,12,13,.86);border:2px dashed var(--accent);display:flex;align-items:center;justify-content:center;font-size:18px;z-index:40;pointer-events:none}
 </style>

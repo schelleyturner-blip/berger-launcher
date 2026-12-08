@@ -1,6 +1,6 @@
 <script>
   import { call, applyAccent } from './lib.js'
-  import { say } from './store.svelte.js'
+  import { say, checkUpdates } from './store.svelte.js'
   import Toggle from './Toggle.svelte'
   import Memory from './Memory.svelte'
   import Jvm from './Jvm.svelte'
@@ -11,6 +11,7 @@
   let cfg = $state(null)
   let sys = $state({ total_memory_mb: 16384, data_dir: '', os: '' })
   let timer
+  let renotify = false
 
   async function load() {
     cfg = await call('get_settings')
@@ -31,11 +32,13 @@
   function set(patch) {
     Object.assign(cfg, patch)
     if ('accent' in patch) applyAccent(cfg.accent)
+    if ('notify_mods' in patch || 'check_updates' in patch) renotify = true
     clearTimeout(timer)
     timer = setTimeout(async () => {
       try {
         const clean = { ...$state.snapshot(cfg), width: Math.max(320, Math.round(cfg.width || 1280)), height: Math.max(240, Math.round(cfg.height || 720)), max_downloads: Math.min(32, Math.max(1, Math.round(cfg.max_downloads || 8))) }
         await call('save_settings', { settings: clean })
+        if (renotify) { renotify = false; checkUpdates() }
       } catch (e) { say(String(e), true) }
     }, 500)
   }
@@ -140,14 +143,22 @@
     </div>
 
     <div class="card sec">
+      <h2>Notifications</h2>
+      <div class="field">
+        <div><div class="name">Mod updates</div><div class="hint">Tell me when mods in my packs have updates. Berger checks Modrinth when it starts, then every few hours. A pack can opt out in its own Settings tab.</div></div>
+        <Toggle on={cfg.notify_mods} label="Tell me about mod updates" onchange={(v) => set({ notify_mods: v })} />
+      </div>
+      <div class="field">
+        <div><div class="name">New Berger versions</div><div class="hint">Tell me when a newer Berger Launcher is released on GitHub. Nothing about you is sent.</div></div>
+        <Toggle on={cfg.check_updates} label="Tell me about new Berger versions" onchange={(v) => set({ check_updates: v })} />
+      </div>
+    </div>
+
+    <div class="card sec">
       <h2>Launcher</h2>
       <div class="field">
         <div><div class="name">Data folder</div><div class="hint mono">{sys.data_dir}</div></div>
         <button class="btn" onclick={() => call('open_folder', {})}>Open folder</button>
-      </div>
-      <div class="field">
-        <div><div class="name">Check for updates</div><div class="hint">Looks for a new Berger version when the app starts.</div></div>
-        <Toggle on={cfg.check_updates} label="Check for updates" onchange={(v) => set({ check_updates: v })} />
       </div>
       <div class="field">
         <div><div class="name">Microsoft app ID</div><div class="hint">Sign-in needs an app registered at Azure and approved by Mojang. Paste its Application (client) ID here. Berger never borrows another launcher's ID.</div></div>

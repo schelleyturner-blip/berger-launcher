@@ -41,6 +41,8 @@ pub struct Settings {
     pub crash_reports: bool,
     /// How many automatic backups to keep per pack.
     pub max_backups: u32,
+    /// Tell me when mods in my packs have updates.
+    pub notify_mods: bool,
 }
 
 impl Default for Settings {
@@ -67,6 +69,7 @@ impl Default for Settings {
             hide_curseforge: false,
             crash_reports: false,
             max_backups: 10,
+            notify_mods: true,
         }
     }
 }

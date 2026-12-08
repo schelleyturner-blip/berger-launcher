@@ -1,6 +1,8 @@
 <script>
   import { call, onDrop, loaderLabel, kinds, fmtSize, fmtTime } from './lib.js'
-  import { installs, games, say, play } from './store.svelte.js'
+  import { installs, games, say, play, ui } from './store.svelte.js'
+  import Cover from './Cover.svelte'
+  import PackEdit from './PackEdit.svelte'
   import Toggle from './Toggle.svelte'
   import Memory from './Memory.svelte'
   import Jvm from './Jvm.svelte'
@@ -9,7 +11,7 @@
   import Logs from './Logs.svelte'
   import Health from './Health.svelte'
 
-  let { pack, onbrowse, onaccount } = $props()
+  let { pack, onbrowse, onaccount, onopen, onrefresh } = $props()
 
   let tab = $state('mod')
   let items = $state([])
@@ -60,6 +62,7 @@
   $effect(() => {
     let off
     onDrop(async (e) => {
+      if (ui.coverDrop) return
       if (e.type === 'enter' || e.type === 'over') over = true
       else if (e.type === 'leave') over = false
       else if (e.type === 'drop') {
@@ -138,16 +141,20 @@
 
 <section class="page">
   <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px">
-    <div>
+    <div style="display:flex;gap:16px;align-items:flex-start;min-width:0">
+      <div style="width:148px;flex-shrink:0"><Cover {pack} height={84} /></div>
+      <div style="min-width:0">
       <h1>{pack.name}</h1>
       <div class="mono muted" style="margin-top:6px;font-size:12px">{loaderLabel[pack.loader] ?? pack.loader} {pack.mc_version} · {fmtTime(pack.playtime_secs ?? 0)}{pack.shared_mods ? ` · shares mods "${pack.shared_mods}"` : ''}</div>
       <div class="tags">
         {#each tags as t}<span class="chip">{t} <button class="x" aria-label="Remove tag {t}" onclick={() => saveTags(tags.filter((x) => x !== t))}>×</button></span>{/each}
         <input class="tagin" placeholder="+ tag" aria-label="Add tag" bind:value={tagText} onkeydown={(e) => e.key === 'Enter' && addTag()} onblur={addTag} />
       </div>
+      </div>
     </div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end">
       <button class="btn" onclick={() => onbrowse(pack)}>+ Add from Browse</button>
+      {#if pack.loader !== 'vanilla'}<button class="btn" disabled={busy} onclick={faster} title="Adds Sodium, Lithium and other performance mods that fit this pack">Make it faster</button>{/if}
       <button class="btn" onclick={exportPack}>Export</button>
       <button class="btn" onclick={() => call('open_folder', { id: pack.id })}>Open folder</button>
       {#if running}
@@ -222,10 +229,11 @@
   {:else if tab === 'backups'}
     <Backups {pack} onrestore={load} />
   {:else if tab === 'logs'}
-    <Logs {pack} />
+    <Logs {pack} ontab={(k) => (tab = k)} />
   {:else if tab === 'health'}
     <Health {pack} onchange={load} />
   {:else if glob}
+    <PackEdit {pack} onchange={() => onrefresh?.()} onduplicated={(c) => onopen?.(c)} />
     <div class="muted" style="font-size:13px">Anything you leave off uses your default from Settings.</div>
     <div class="card sec">
       <div class="field">
@@ -264,7 +272,7 @@
   {/if}
 </section>
 
-{#if over && content.includes(tab)}
+{#if over && content.includes(tab) && !ui.coverDrop}
   <div class="overlay"><div><b>Drop to add to {pack.name}</b><div class="muted">Mods, resource packs, shaders and worlds go in the right folder.</div></div></div>
 {/if}
 

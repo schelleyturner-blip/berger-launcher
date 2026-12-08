@@ -1,7 +1,7 @@
 <script>
   import { call, fmtDate, fmtSize } from './lib.js'
   import { games, say } from './store.svelte.js'
-  let { pack } = $props()
+  let { pack, ontab } = $props()
   let files = $state([])
   let open = $state('')
   let text = $state('')
@@ -43,6 +43,10 @@
     <div class="card find">
       <div class="label">WHAT PROBABLY HAPPENED</div>
       {#each findings as f}<div><b>{f.title}.</b> <span class="muted" style="white-space:pre-line">{f.detail}</span></div>{/each}
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn" onclick={() => ontab?.('health')}>Find the crashing mod</button>
+        <button class="btn" onclick={() => ontab?.('settings')}>Change memory</button>
+      </div>
     </div>
   {/if}
   <pre class="log">{text}</pre>

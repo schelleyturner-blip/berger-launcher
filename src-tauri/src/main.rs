@@ -3,11 +3,13 @@
 
 use berger_core::{
     auth::{AccountInfo, DeviceCode, Profile},
+    appupdate::AppUpdate,
     backup::Backup,
     content::{Added, Item, Kind},
     download::{Progress, Report},
     hardware::{self, Hardware, Tier},
     health::Health,
+    importer::Found,
     install::{Record, Update},
     instance::Instance,
     java::JavaInfo,
@@ -17,7 +19,7 @@ use berger_core::{
     play::{Events, GameEvent},
     screens::Shot,
     settings::{self, Overrides, Settings},
-    upgrade, Core,
+    upgrade, Core, PackUpdates,
 };
 use serde::Serialize;
 use std::{path::PathBuf, sync::Arc};
@@ -44,7 +46,14 @@ struct InstallEvent {
 }
 
 /// Download a pack's game files in the background. With a modpack file, its mods come first.
-fn start_install(app: AppHandle, core: Arc<Core>, id: String, pack: Option<PathBuf>) {
+/// What to do for a new pack after it exists: just download the game, or first fill it from a file or folder.
+enum Job {
+    Game,
+    Mrpack(PathBuf),
+    Import(PathBuf),
+}
+
+fn start_install(app: AppHandle, core: Arc<Core>, id: String, job: Job) {
     tauri::async_runtime::spawn(async move {
         let (app2, id2) = (app.clone(), id.clone());
         let report: Report = Arc::new(move |p: Progress| {
@@ -53,9 +62,10 @@ fn start_install(app: AppHandle, core: Arc<Core>, id: String, pack: Option<PathB
                 InstallEvent { id: id2.clone(), state: "running", stage: p.stage, done: p.done, total: p.total, message: String::new() },
             );
         });
-        let result = match &pack {
-            Some(path) => core.finish_mrpack(&id, path, &report).await,
-            None => core.install_game(&id, &report).await,
+        let result = match &job {
+            Job::Mrpack(path) => core.finish_mrpack(&id, path, &report).await,
+            Job::Import(path) => core.finish_import(&id, path, &report).await,
+            Job::Game => core.install_game(&id, &report).await,
         };
         let (state, message) = match result {
             Ok(()) => ("done", String::new()),
@@ -74,7 +84,7 @@ fn list_instances(core: Shared) -> Res<Vec<Instance>> {
 #[tauri::command]
 fn create_instance(app: AppHandle, core: Shared, name: String, loader: String, mc_version: String, shared: Option<String>) -> Res<Instance> {
     let inst = core.create_instance(&name, &loader, &mc_version, shared.as_deref()).map_err(s)?;
-    start_install(app, core.inner().clone(), inst.id.clone(), None);
+    start_install(app, core.inner().clone(), inst.id.clone(), Job::Game);
     Ok(inst)
 }
 
@@ -82,7 +92,7 @@ fn create_instance(app: AppHandle, core: Shared, name: String, loader: String, m
 #[tauri::command]
 fn install_game(app: AppHandle, core: Shared, id: String) -> Res<()> {
     core.instances.get(&id).map_err(s)?;
-    start_install(app, core.inner().clone(), id, None);
+    start_install(app, core.inner().clone(), id, Job::Game);
     Ok(())
 }
 
@@ -320,6 +330,80 @@ async fn set_cape(core: Shared<'_>, account: Option<String>, cape: Option<String
     core.set_cape(account.as_deref(), cape.as_deref()).await.map_err(s)
 }
 
+// ---- Other launchers, pack editing, update notices ----
+
+#[tauri::command]
+fn scan_launchers(core: Shared) -> Vec<Found> {
+    core.scan_launchers()
+}
+
+#[tauri::command]
+fn check_launcher_folder(core: Shared, path: PathBuf) -> Option<Found> {
+    core.check_launcher_folder(&path)
+}
+
+#[tauri::command]
+fn import_launcher(app: AppHandle, core: Shared, path: PathBuf) -> Res<Instance> {
+    let inst = core.begin_import(&path).map_err(s)?;
+    start_install(app, core.inner().clone(), inst.id.clone(), Job::Import(path));
+    Ok(inst)
+}
+
+#[tauri::command]
+fn rename_instance(core: Shared, id: String, name: String) -> Res<()> {
+    core.rename_instance(&id, &name).map_err(s)
+}
+
+#[tauri::command]
+fn set_notes(core: Shared, id: String, notes: String) -> Res<()> {
+    core.set_notes(&id, &notes).map_err(s)
+}
+
+#[tauri::command]
+fn set_cover_file(core: Shared, id: String, path: PathBuf) -> Res<()> {
+    core.set_cover_file(&id, &path).map_err(s)
+}
+
+#[tauri::command]
+fn set_cover_screenshot(core: Shared, id: String, name: String) -> Res<()> {
+    core.set_cover_screenshot(&id, &name).map_err(s)
+}
+
+#[tauri::command]
+fn clear_cover(core: Shared, id: String) -> Res<()> {
+    core.clear_cover(&id).map_err(s)
+}
+
+#[tauri::command]
+fn cover_data(core: Shared, id: String) -> Res<Option<String>> {
+    core.cover_data(&id).map_err(s)
+}
+
+#[tauri::command]
+fn duplicate_instance(core: Shared, id: String, name: String, with_worlds: bool) -> Res<Instance> {
+    core.duplicate_instance(&id, &name, with_worlds).map_err(s)
+}
+
+#[tauri::command]
+fn mute_pack_updates(core: Shared, id: String, muted: bool) -> Res<()> {
+    core.instances.set_mute_updates(&id, muted).map_err(s)
+}
+
+#[tauri::command]
+async fn scan_updates(core: Shared<'_>) -> Res<Vec<PackUpdates>> {
+    Ok(core.scan_updates().await)
+}
+
+#[tauri::command]
+async fn app_update(core: Shared<'_>) -> Res<Option<AppUpdate>> {
+    Ok(core.app_update().await)
+}
+
+#[tauri::command]
+fn skin_file_data(core: Shared, path: PathBuf) -> Res<String> {
+    core.skin_file_data(&path).map_err(s)
+}
+
 // ---- Pack safety, logs, tags ----
 
 #[tauri::command]
@@ -414,7 +498,7 @@ fn check_mrpack(core: Shared, path: PathBuf) -> Res<PackReport> {
 #[tauri::command]
 fn import_mrpack(app: AppHandle, core: Shared, path: PathBuf) -> Res<Instance> {
     let inst = core.begin_mrpack(&path).map_err(s)?;
-    start_install(app, core.inner().clone(), inst.id.clone(), Some(path));
+    start_install(app, core.inner().clone(), inst.id.clone(), Job::Mrpack(path));
     Ok(inst)
 }
 
@@ -470,6 +554,20 @@ fn main() {
             install_project,
             installed_projects,
             installed_records,
+            scan_launchers,
+            check_launcher_folder,
+            import_launcher,
+            rename_instance,
+            set_notes,
+            set_cover_file,
+            set_cover_screenshot,
+            clear_cover,
+            cover_data,
+            duplicate_instance,
+            mute_pack_updates,
+            scan_updates,
+            app_update,
+            skin_file_data,
             open_url,
             list_content,
             toggle_content,

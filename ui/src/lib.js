@@ -5,7 +5,7 @@ const defaults = {
   accent: '#5eead4', memory_mb: 4096, jvm_preset: 'default', jvm_args: '', java_path: null, max_downloads: 8,
   width: 1280, height: 720, fullscreen: false, after_launch: 'keep', show_console: false,
   pre_launch: '', wrapper: '', post_exit: '', env: '', check_updates: true,
-  client_id: '', show_snapshots: false, hide_curseforge: false, crash_reports: false, max_backups: 10
+  client_id: '', show_snapshots: false, hide_curseforge: false, crash_reports: false, max_backups: 10, notify_mods: true
 }
 const sample = {
   mod: [{ name: 'sodium-fabric-0.6.1.jar', size: 1200000, enabled: true, is_dir: false }, { name: 'lithium-fabric-0.14.3.jar', size: 800000, enabled: true, is_dir: false }, { name: 'mapview-1.4.0.jar', size: 300000, enabled: false, is_dir: false }],
@@ -15,9 +15,9 @@ const sample = {
 }
 const mock = {
   list_instances: () => [
-    { id: 'survival', name: 'Survival+', loader: 'fabric', mc_version: '1.21.1', favorite: true, ready: true, overrides: {}, created: 3, tags: ['fabric', 'friends'], playtime_secs: 41520, last_played: 1765000000, shared_mods: null },
-    { id: 'tech-pack', name: 'Tech Pack', loader: 'quilt', mc_version: '1.21.1', favorite: true, ready: false, overrides: {}, created: 2, tags: [], playtime_secs: 0, last_played: 0, shared_mods: null },
-    { id: 'cozy-farm', name: 'Cozy Farm', loader: 'vanilla', mc_version: '1.20.1', favorite: false, ready: false, overrides: {}, created: 1, tags: [], playtime_secs: 3600, last_played: 1764000000, shared_mods: 'my-mods' }
+    { id: 'survival', name: 'Survival+', loader: 'fabric', mc_version: '1.21.1', favorite: true, ready: true, overrides: {}, created: 3, tags: ['fabric', 'friends'], playtime_secs: 41520, last_played: 1765000000, shared_mods: null, cover: true, notes: '', mute_updates: false },
+    { id: 'tech-pack', name: 'Tech Pack', loader: 'quilt', mc_version: '1.21.1', favorite: true, ready: false, overrides: {}, created: 2, tags: [], playtime_secs: 0, last_played: 0, shared_mods: null, cover: false, notes: '', mute_updates: false },
+    { id: 'cozy-farm', name: 'Cozy Farm', loader: 'vanilla', mc_version: '1.20.1', favorite: false, ready: false, overrides: {}, created: 1, tags: [], playtime_secs: 3600, last_played: 1764000000, shared_mods: 'my-mods', cover: false, notes: '', mute_updates: false }
   ],
   mc_versions: () => ['1.21.4', '1.21.1', '1.20.1'],
   search_mods: ({ query, projectType }) => [
@@ -43,7 +43,7 @@ const mock = {
   list_accounts: () => [{ id: 'u1', name: 'Turner', active: true }],
   sign_in_start: () => ({ user_code: 'AB12CD34', device_code: 'dc', verification_uri: 'https://www.microsoft.com/link', interval: 5, expires_in: 900 }),
   sign_in_poll: () => false, set_active_account: () => null, remove_account: () => null,
-  skin_profile: () => ({ id: 'u1', name: 'Turner', skins: [{ id: 's', state: 'ACTIVE', url: '', variant: 'CLASSIC' }], capes: [{ id: 'c1', state: 'ACTIVE', url: '', alias: 'Migrator' }, { id: 'c2', state: 'INACTIVE', url: '', alias: 'Vanilla' }] }),
+  skin_profile: () => ({ id: 'u1', name: 'Turner', skins: [{ id: 's', state: 'ACTIVE', url: SKIN, variant: 'CLASSIC' }], capes: [{ id: 'c1', state: 'ACTIVE', url: '', alias: 'Migrator' }, { id: 'c2', state: 'INACTIVE', url: '', alias: 'Vanilla' }] }),
   upload_skin: () => null, set_cape: () => null,
   launch: () => null, kill_game: () => true, running_games: () => [],
   list_backups: () => [{ name: '1765000000-before-install.zip', reason: 'before install', created: 1765000000, size: 2400000 }, { name: '1764990000-manual.zip', reason: 'manual', created: 1764990000, size: 2300000 }],
@@ -65,6 +65,16 @@ const mock = {
   list_screenshots: () => Array.from({ length: 6 }, (_, i) => ({ pack: 'survival', name: `2026-12-0${i + 1}_21.${10 + i}.png`, modified: 1765000000 - i * 86400, size: 1800000 })),
   screenshot_data: () => 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#1d2b3a"/><rect y="120" width="320" height="60" fill="#3b5d2e"/><circle cx="250" cy="40" r="18" fill="#fde047"/></svg>'),
   delete_screenshot: () => null,
+  scan_launchers: () => [{ source: 'Prism / MultiMC', name: 'Create Adventures', path: 'C:\\Users\\you\\AppData\\Roaming\\PrismLauncher\\instances\\Create Adventures', mc_version: '1.20.1', loader: 'forge', mods: 64 }, { source: 'CurseForge app', name: 'All the Mods 9', path: 'C:\\Users\\you\\curseforge\\minecraft\\Instances\\All the Mods 9', mc_version: '1.20.1', loader: 'forge', mods: 412 }],
+  check_launcher_folder: () => null,
+  import_launcher: () => ({ id: 'create-adventures', name: 'Create Adventures', loader: 'forge', mc_version: '1.20.1' }),
+  rename_instance: () => null, set_notes: () => null, set_cover_file: () => null, set_cover_screenshot: () => null, clear_cover: () => null,
+  cover_data: ({ id }) => (id === 'survival' ? 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1d4e5f"/><stop offset="1" stop-color="#0f2a1d"/></linearGradient></defs><rect width="640" height="360" fill="url(#g)"/><rect y="250" width="640" height="110" fill="#3b5d2e"/><circle cx="520" cy="70" r="34" fill="#fde047"/></svg>') : null),
+  duplicate_instance: ({ name }) => ({ id: 'copy', name, loader: 'fabric', mc_version: '1.21.1' }),
+  mute_pack_updates: () => null,
+  scan_updates: () => [{ id: 'survival', name: 'Survival+', updates: [{ project_id: 'a', title: 'Sodium', from: '0.6.1', to: '0.6.2', version_id: 'v9', version_type: 'release' }, { project_id: 'l', title: 'Lithium', from: '0.14.3', to: '0.14.4', version_id: 'v8', version_type: 'release' }] }],
+  app_update: () => ({ version: '0.2.0', url: 'https://github.com/schelleyturner-blip/berger-launcher/releases/tag/v0.2.0' }),
+  skin_file_data: () => SKIN,
   detect_java: () => [{ path: 'C:\\Program Files\\Eclipse Adoptium\\jdk-21\\bin\\java.exe', version: '21.0.5', managed: false }]
 }
 
@@ -105,5 +115,6 @@ export function applyAccent(c) {
 export const loaderLabel = { vanilla: 'Vanilla', fabric: 'Fabric', forge: 'Forge', neoforge: 'NeoForge', quilt: 'Quilt' }
 export const fmtTime = (s) => (s >= 3600 ? Math.floor(s / 3600) + ' h ' + Math.floor((s % 3600) / 60) + ' min' : s >= 60 ? Math.floor(s / 60) + ' min' : s ? s + ' s' : 'Not played yet')
 export const fmtDate = (s) => new Date(s * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
+const SKIN = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAABaUlEQVR4Xu3aIU/DQBQH8N4CH6JqlRhMg5ieqECRDIlugkHPAFkVksws6WdAk6UChUDVYJA4vgEWks6QkLz/bo+m7L3/L1kysd1t/3vXu/QaEqA4Tr+kj9S3l2IL2flNQH1IXvJc7H/Stqr2R5ofZwEDsDCKGgxAk54FDMDCKGoEtM73rTpMe+0C7RNYAe8PlbjT0ioXK7GJ5vVDtZPTcl8BWwcwnl0nF/dFF/jP9/uOUyBmBB/rpntZchDzZ07LzRSw5NcVOM+vxFWhbZfiVfto/qRaVd7upmL7aNWKvf8QNQUsYgAWRzVGQHMe+SzO0EcGha4p7iuAAQxan/+A+wCidoJDWJ88q7rNwLfdVwADUNWXAQzAwCCquA+AiIiIiIiIiPwRz+J3gc4a0fMFf33+j7i/I8QAUIlYp74GoDmPaJ8vQOf/iPsKYACoRKxzH8Dgzwf0ff6PuK8ABoBKxDoGYH2EEfcBfANQekVLlyEhlAAAAABJRU5ErkJggg=='
 export const kinds = [['mod', 'Mods'], ['resourcepack', 'Resource packs'], ['shaderpack', 'Shaders'], ['world', 'Worlds']]
 export const fmtSize = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + ' MB' : n >= 1e3 ? Math.round(n / 1e3) + ' KB' : n ? n + ' B' : '')

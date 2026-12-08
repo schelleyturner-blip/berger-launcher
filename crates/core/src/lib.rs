@@ -1,12 +1,15 @@
 //! Berger Launcher core. No UI code lives here, so it is easy to test.
 
+pub mod appupdate;
 pub mod auth;
 pub mod backup;
 pub mod content;
+pub mod cover;
 pub mod download;
 pub mod game;
 pub mod hardware;
 pub mod health;
+pub mod importer;
 pub mod install;
 pub mod instance;
 pub mod java;
@@ -331,6 +334,149 @@ impl Core {
         screens::delete(&self.instances.dir(id)?, name)
     }
 
+    // ---- Import from other launchers ----
+
+    pub fn scan_launchers(&self) -> Vec<importer::Found> {
+        importer::scan(&importer::default_roots())
+    }
+
+    /// Is this folder an instance from another launcher?
+    pub fn check_launcher_folder(&self, path: &Path) -> Option<importer::Found> {
+        importer::detect(path)
+    }
+
+    /// Step 1: make the pack, quickly. The copying happens in `finish_import`.
+    pub fn begin_import(&self, path: &Path) -> Result<instance::Instance> {
+        let found = importer::detect(path).ok_or_else(|| Error::Other("That folder is not an instance from Prism, MultiMC or the CurseForge app.".into()))?;
+        self.instances.create(&found.name, &found.loader, &found.mc_version)
+    }
+
+    /// Step 2: copy mods, config, worlds and settings over, then download the game and let Modrinth recognize the mods.
+    pub async fn finish_import(&self, id: &str, path: &Path, report: &download::Report) -> Result<()> {
+        let found = importer::detect(path).ok_or_else(|| Error::Other("That instance is not there any more.".into()))?;
+        let (game, dir) = (importer::game_dir(&found), self.instances.dir(id)?);
+        let items = importer::items(&game);
+        for (i, item) in items.iter().enumerate() {
+            report(download::Progress { stage: format!("Copying {item}"), done: i as u64, total: items.len() as u64 });
+            let (g, d, it) = (game.clone(), dir.clone(), item.clone());
+            let copied = tokio::task::spawn_blocking(move || importer::copy_item(&g, &d, &it)).await.map_err(|e| Error::Other(e.to_string()))?;
+            if let Err(e) = copied {
+                // The new pack is only our half-made copy, so removing it never touches the original.
+                let _ = self.instances.delete(id);
+                return Err(e);
+            }
+        }
+        self.install_game(id, report).await?;
+        let jars: Vec<String> = std::fs::read_dir(dir.join("mods")).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| n.ends_with(".jar")).collect();
+        let _ = install::track_jars(&self.modrinth, &dir, &jars).await;
+        Ok(())
+    }
+
+    // ---- Pack editing and cover art ----
+
+    pub fn rename_instance(&self, id: &str, name: &str) -> Result<()> {
+        self.instances.rename(id, name)
+    }
+
+    pub fn set_notes(&self, id: &str, notes: &str) -> Result<()> {
+        self.instances.set_notes(id, notes)
+    }
+
+    fn mark_cover(&self, id: &str, on: bool) -> Result<()> {
+        let mut inst = self.instances.get(id)?;
+        inst.cover = on;
+        self.instances.save(&inst)
+    }
+
+    pub fn set_cover_file(&self, id: &str, file: &Path) -> Result<()> {
+        cover::set_from_file(&self.instances.dir(id)?, file)?;
+        self.mark_cover(id, true)
+    }
+
+    pub fn set_cover_screenshot(&self, id: &str, name: &str) -> Result<()> {
+        let dir = self.instances.dir(id)?;
+        cover::set_from_file(&dir, &screens::path(&dir, name)?)?;
+        self.mark_cover(id, true)
+    }
+
+    pub fn clear_cover(&self, id: &str) -> Result<()> {
+        cover::clear(&self.instances.dir(id)?);
+        self.mark_cover(id, false)
+    }
+
+    pub fn cover_data(&self, id: &str) -> Result<Option<String>> {
+        Ok(cover::read(&self.instances.dir(id)?))
+    }
+
+    pub fn skin_file_data(&self, file: &Path) -> Result<String> {
+        cover::skin_data(file)
+    }
+
+    /// A copy of a pack under a new name. Worlds are copied only if asked, since they can be huge.
+    pub fn duplicate_instance(&self, id: &str, name: &str, with_worlds: bool) -> Result<instance::Instance> {
+        let src = self.instances.get(id)?;
+        let (from, mut copy) = (self.instances.dir(id)?, self.instances.create(name, &src.loader, &src.mc_version)?);
+        let to = self.instances.dir(&copy.id)?;
+        let done = (|| -> Result<()> {
+            if let Some(shared) = &src.shared_mods {
+                instance::link_mods(&to, &self.dirs.root.join("shared").join(shared))?;
+            }
+            let mut dirs = vec!["resourcepacks", "shaderpacks", "config"];
+            if src.shared_mods.is_none() {
+                dirs.push("mods");
+            }
+            if with_worlds {
+                dirs.push("saves");
+            }
+            for d in dirs {
+                importer::copy_tree(&from.join(d), &to.join(d))?;
+            }
+            for f in ["installed.json", "options.txt", "servers.dat", "cover.jpg"] {
+                if from.join(f).is_file() {
+                    std::fs::copy(from.join(f), to.join(f))?;
+                }
+            }
+            Ok(())
+        })();
+        if let Err(e) = done {
+            let _ = self.instances.delete(&copy.id);
+            return Err(e);
+        }
+        (copy.loader_version, copy.version_id, copy.ready, copy.overrides) = (src.loader_version, src.version_id, src.ready, src.overrides);
+        (copy.tags, copy.notes, copy.cover, copy.shared_mods) = (src.tags, src.notes, src.cover && to.join("cover.jpg").is_file(), src.shared_mods);
+        self.instances.save(&copy)?;
+        Ok(copy)
+    }
+
+    // ---- Update notices ----
+
+    /// Packs that have mod updates waiting. Empty when the person turned these notices off, and skips muted packs.
+    pub async fn scan_updates(&self) -> Vec<PackUpdates> {
+        if !self.settings.get().notify_mods {
+            return vec![];
+        }
+        let mut out = vec![];
+        for inst in self.instances.list().unwrap_or_default() {
+            if inst.mute_updates || !inst.ready {
+                continue;
+            }
+            if let Ok(updates) = self.check_updates(&inst.id).await {
+                if !updates.is_empty() {
+                    out.push(PackUpdates { id: inst.id, name: inst.name, updates });
+                }
+            }
+        }
+        out
+    }
+
+    /// A newer Berger version, if there is one and the person has not turned the check off.
+    pub async fn app_update(&self) -> Option<appupdate::AppUpdate> {
+        if !self.settings.get().check_updates {
+            return None;
+        }
+        appupdate::latest(&self.http, env!("CARGO_PKG_VERSION")).await.ok().flatten()
+    }
+
     pub fn root(&self) -> &Path {
         &self.dirs.root
     }
@@ -340,6 +486,14 @@ impl Core {
         let mods = self.list_content(id, content::Kind::Mod)?.len();
         Ok(settings::recommended_memory_mb(mods, settings::total_memory_mb()))
     }
+}
+
+/// One pack and the mod updates it has waiting.
+#[derive(Debug, serde::Serialize)]
+pub struct PackUpdates {
+    pub id: String,
+    pub name: String,
+    pub updates: Vec<install::Update>,
 }
 
 /// A path from inside an archive, if it only goes downward (no "..", no drive or root). Zip files are untrusted.
@@ -409,6 +563,10 @@ mod tests {
         is_send(core.install_project("x", "sodium", content::Kind::Mod));
         is_send(core.modrinth.search("q", "mod", None, None));
         is_send(core.mojang.manifest());
+        is_send(core.scan_updates());
+        is_send(core.app_update());
+        let rep2 = download::quiet();
+        is_send(core.finish_import("x", std::path::Path::new("x"), &rep2));
         let ev: play::Events = std::sync::Arc::new(|_| {});
         let shared = std::sync::Arc::new(Core::at(std::env::temp_dir().join(format!("berger-core2-{}", std::process::id()))).unwrap());
         is_send(shared.launch("x", None, ev));

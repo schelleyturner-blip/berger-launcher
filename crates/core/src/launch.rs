@@ -225,7 +225,7 @@ mod tests {
             overrides: Overrides::default(),
             playtime_secs: 0,
             last_played: 0,
-            shared_mods: None,
+            shared_mods: None, cover: false, notes: String::new(), mute_updates: false,
         }
     }
 

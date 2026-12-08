@@ -332,7 +332,7 @@ mod tests {
         fs::write(dir.join("mods/hand.jar"), b"jar").unwrap();
         fs::write(dir.join("mods/off.jar.disabled"), b"no").unwrap();
         fs::write(dir.join("config/a.toml"), b"cfg").unwrap();
-        let inst = Instance { id: "p".into(), name: "My Pack".into(), loader: "fabric".into(), mc_version: "1.21.1".into(), favorite: false, tags: vec![], created: 0, ready: true, loader_version: Some("0.16.9".into()), version_id: None, overrides: Default::default(), playtime_secs: 0, last_played: 0, shared_mods: None };
+        let inst = Instance { id: "p".into(), name: "My Pack".into(), loader: "fabric".into(), mc_version: "1.21.1".into(), favorite: false, tags: vec![], created: 0, ready: true, loader_version: Some("0.16.9".into()), version_id: None, overrides: Default::default(), playtime_secs: 0, last_played: 0, shared_mods: None, cover: false, notes: String::new(), mute_updates: false };
         let out = dir.join("out.mrpack");
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
         rt.block_on(export(&Modrinth::new(reqwest::Client::new()), &inst, &dir, &out, "1.0")).unwrap();

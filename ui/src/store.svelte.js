@@ -66,7 +66,7 @@ export async function loadCover(p, force = false) {
   covers[p.id] = (await call('cover_data', { id: p.id }).catch(() => null)) ?? null
 }
 // Set while someone is choosing a cover, so a dropped picture becomes the cover instead of a pack file.
-export const ui = $state({ coverDrop: false, frameDrop: false })
+export const ui = $state({ coverDrop: false, frameDrop: false, appUpdate: false })
 
 // Update notices. Mod updates in your packs, and a newer Berger version. Both can be turned off in Settings.
 export const notes = $state({ items: [], open: false })
@@ -85,7 +85,7 @@ export async function checkUpdates() {
   } catch {}
   try {
     const a = await call('app_update')
-    if (a) items.push({ key: `app:${a.version}`, kind: 'app', title: `Berger ${a.version} is out`, detail: 'A newer version of the launcher is available.', url: a.url })
+    if (a) items.push({ key: `app:${a.version}`, kind: 'app', title: `Berger ${a.version} is out`, detail: 'A newer version of the launcher is ready to install.', url: a.url })
   } catch {}
   const live = items.filter((i) => !dismissed.has(i.key))
   notes.items = live

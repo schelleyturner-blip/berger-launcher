@@ -23,6 +23,7 @@ use berger_core::{
 };
 use serde::Serialize;
 use std::{path::PathBuf, sync::Arc};
+use tauri_plugin_updater::UpdaterExt;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 /// Tauri wants errors as strings the UI can show.
@@ -226,6 +227,7 @@ fn save_overrides(core: Shared, id: String, overrides: Overrides) -> Res<()> {
 
 #[derive(Serialize)]
 struct SystemInfo {
+    version: &'static str,
     total_memory_mb: u64,
     data_dir: String,
     os: &'static str,
@@ -234,10 +236,88 @@ struct SystemInfo {
 #[tauri::command]
 fn system_info(core: Shared) -> SystemInfo {
     SystemInfo {
+        version: env!("CARGO_PKG_VERSION"),
         total_memory_mb: settings::total_memory_mb(),
         data_dir: core.root().to_string_lossy().into_owned(),
         os: std::env::consts::OS,
     }
+}
+
+/// The public half of the key that signs Berger releases, written by `cargo tauri signer generate`. Until it is filled
+/// in, this build has no way to verify an update, so in-app updates stay off and the window says so.
+const UPDATER_KEY: &str = include_str!("../updater.pub");
+
+fn updater_key() -> Option<&'static str> {
+    let k = UPDATER_KEY.trim();
+    (!k.is_empty() && !k.starts_with("PLACEHOLDER")).then_some(k)
+}
+
+#[derive(Serialize)]
+struct AppUpdateInfo {
+    version: String,
+    notes: Option<String>,
+}
+
+#[derive(Serialize)]
+struct AppUpdateState {
+    /// False when this build has no key to check updates with.
+    setup: bool,
+    current: String,
+    update: Option<AppUpdateInfo>,
+}
+
+#[derive(Clone, Serialize)]
+struct AppProgress {
+    stage: &'static str,
+    done: u64,
+    total: u64,
+}
+
+/// Asks the release feed whether a newer, signed Berger exists. Nothing about you is sent.
+#[tauri::command]
+async fn app_update_check(app: AppHandle) -> Res<AppUpdateState> {
+    let current = app.package_info().version.to_string();
+    if updater_key().is_none() {
+        return Ok(AppUpdateState { setup: false, current, update: None });
+    }
+    let found = match app.updater().map_err(s)?.check().await {
+        Ok(f) => f,
+        // No published release yet is the same as having the newest one.
+        Err(tauri_plugin_updater::Error::ReleaseNotFound) => None,
+        Err(e) => return Err(format!("Could not check for updates: {e}")),
+    };
+    Ok(AppUpdateState { setup: true, current, update: found.map(|u| AppUpdateInfo { version: u.version, notes: u.body }) })
+}
+
+/// Downloads the update with progress events, checks its signature, and installs it. On Windows the installer closes
+/// Berger and opens it again; elsewhere this returns and the UI restarts the app.
+#[tauri::command]
+async fn app_update_install(app: AppHandle, core: Shared<'_>) -> Res<()> {
+    if let Some(why) = core.busy_reason() {
+        return Err(why);
+    }
+    if updater_key().is_none() {
+        return Err("This build cannot check updates.".into());
+    }
+    let update = app.updater().map_err(s)?.check().await.map_err(s)?.ok_or("Berger is already up to date.")?;
+    let (mut done, mut last) = (0u64, std::time::Instant::now() - std::time::Duration::from_secs(1));
+    let (a, b) = (app.clone(), app.clone());
+    update
+        .download_and_install(
+            move |chunk, total| {
+                done += chunk as u64;
+                // Hundreds of tiny chunks arrive each second; the bar only needs a few updates a second.
+                if last.elapsed() >= std::time::Duration::from_millis(100) || total == Some(done) {
+                    last = std::time::Instant::now();
+                    let _ = a.emit("app-update", AppProgress { stage: "download", done, total: total.unwrap_or(0) });
+                }
+            },
+            move || {
+                let _ = b.emit("app-update", AppProgress { stage: "install", done: 0, total: 0 });
+            },
+        )
+        .await
+        .map_err(|e| format!("The update did not finish: {e}"))
 }
 
 #[tauri::command]
@@ -767,6 +847,7 @@ fn delete_screenshot(core: Shared, id: String, name: String) -> Res<()> {
 fn main() {
     let core = Core::new().expect("could not start Berger core");
     tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().pubkey(updater_key().unwrap_or_default()).build())
         .manage(Arc::new(core))
         .invoke_handler(tauri::generate_handler![
             list_instances,
@@ -862,6 +943,8 @@ fn main() {
             set_tags,
             shared_folders,
             check_updates,
+            app_update_check,
+            app_update_install,
             install_version,
             project_versions,
             version_info,

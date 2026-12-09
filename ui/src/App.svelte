@@ -9,8 +9,9 @@
   import Screenshots from './Screenshots.svelte'
   import Palette from './Palette.svelte'
   import Notifications from './Notifications.svelte'
+  import AppUpdate from './AppUpdate.svelte'
   import { call, applyAccent, applyTheme, resolveTheme, fmtBytes, loaderLabel } from './lib.js'
-  import { toast, notes, bar, shell, prefs, packStatus, loadShell, checkUpdates, watchInstalls, watchGames, loadAccounts, activeAccount } from './store.svelte.js'
+  import { toast, notes, bar, shell, prefs, packStatus, loadShell, checkUpdates, ui, watchInstalls, watchGames, loadAccounts, activeAccount } from './store.svelte.js'
 
   let screen = $state('home')
   let pack = $state(null)
@@ -209,6 +210,7 @@
     </main>
   </div>
   {#if palette}<Palette {packs} screens={nav.filter((n) => n[0] !== 'upgrade').concat([['accounts', 'Accounts']])} onpick={go} onclose={() => (palette = false)} />{/if}
+  {#if ui.appUpdate}<AppUpdate onclose={() => (ui.appUpdate = false)} />{/if}
   {#if toast.text}<div class="toast" role="status">{toast.text}</div>{/if}
 </div>
 {#if switcher}<div class="scrim clear" role="presentation" onclick={() => (switcher = false)}></div>{/if}

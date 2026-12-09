@@ -103,9 +103,27 @@ const mock = {
   add_files: ({ paths }) => paths.map((p) => ({ name: p, kind: 'mod', ok: true, message: '' })),
   open_folder: () => null,
   copy_pack_settings: ({ from, to }) => { if (from === to) throw 'Pick a different pack to copy from.'; return null },
+  app_update_check: () => {
+    const w = typeof window !== 'undefined' ? window : {}
+    if (w.__upd === 'notset') return { setup: false, current: '0.1.0', update: null }
+    if (w.__upd === 'none') return { setup: true, current: '0.1.0', update: null }
+    if (w.__upd === 'checkfail') throw 'Could not reach GitHub. Check your internet connection.'
+    return { setup: true, current: '0.1.0', update: { version: '0.2.0', notes: 'Berger Launcher v0.2.0\n\nNew: Files tab, worlds and servers Quick Play, reset buttons, log folding.\nFixed: a crash when opening an empty Worlds tab.' } }
+  },
+  app_update_install: async () => {
+    const w = typeof window !== 'undefined' ? window : {}
+    const total = 41000000
+    for (let i = 1; i <= 8; i++) {
+      w.__emit?.('app-update', { stage: 'download', done: Math.round((total * i) / 8), total })
+      await new Promise((r) => setTimeout(r, w.__fast ? 0 : 350))
+    }
+    if (w.__upd === 'fail') throw 'The download was cut off. Nothing was changed.'
+    w.__emit?.('app-update', { stage: 'install', done: total, total })
+    return null
+  },
   default_settings: () => defaults,
   get_settings: () => ({ ...defaults, theme: (typeof localStorage !== 'undefined' && localStorage.getItem('berger-theme')) || 'dark' }), save_settings: () => null, save_overrides: () => null,
-  system_info: () => ({ total_memory_mb: 16384, data_dir: 'C:\\Users\\you\\AppData\\Roaming\\berger-launcher', os: 'windows' }),
+  system_info: () => ({ version: '0.1.0', total_memory_mb: 16384, data_dir: 'C:\\Users\\you\\AppData\\Roaming\\berger-launcher', os: 'windows' }),
   recommended_memory: () => 6144,
   installed_records: () => [{ project_id: 'a', version_id: 'v1', title: 'Sodium', version_number: '0.6.1', file: 'sodium-fabric-0.6.1.jar', kind: 'mod' }, { project_id: 'l', version_id: 'v2', title: 'Lithium', version_number: '0.14.3', file: 'lithium-fabric-0.14.3.jar', kind: 'mod' }],
   list_accounts: () => [{ id: 'u1', name: 'Turner', active: true }],

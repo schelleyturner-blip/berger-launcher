@@ -1,6 +1,6 @@
 <script>
   import { call, applyAccent, applyTheme, accents, themeModes } from './lib.js'
-  import { say, checkUpdates, setBar, prefs } from './store.svelte.js'
+  import { say, checkUpdates, setBar, prefs, ui } from './store.svelte.js'
   import Toggle from './Toggle.svelte'
   import DataFolder from './DataFolder.svelte'
   import Reset from './Reset.svelte'
@@ -209,6 +209,10 @@
     {#if section === 'Launcher'}
     <div class="card sec">
       <h2>Launcher</h2>
+      <div class="field">
+        <div><div class="name">Berger version</div><div class="hint tnum">{sys.version}. Updates download inside Berger, with a progress bar.</div></div>
+        <button class="btn" onclick={() => (ui.appUpdate = true)}>Check for updates</button>
+      </div>
       <DataFolder current={sys.data_dir} />
       <div class="field">
         <div><div class="name">Microsoft app ID</div><div class="hint">Sign-in needs an app registered at Azure and approved by Mojang. Paste its Application (client) ID here. Berger never borrows another launcher's ID.</div></div>

@@ -145,6 +145,11 @@ fn active() -> &'static Mutex<Option<Arc<AtomicBool>>> {
     &A
 }
 
+/// True while the data folder is being moved.
+pub fn busy() -> bool {
+    active().lock().unwrap().is_some()
+}
+
 pub fn cancel() -> bool {
     active().lock().unwrap().as_ref().map(|f| f.store(true, Ordering::SeqCst)).is_some()
 }

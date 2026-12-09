@@ -12,10 +12,32 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-22.04]
+        include:
+          - os: windows-latest
+            bundles: nsis
+          - os: ubuntu-22.04
+            bundles: appimage,deb
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      - name: Check the version and the signing key
+        shell: bash
+        env:
+          KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          v=$(grep -m1 '^version' Cargo.toml | sed 's/.*"\(.*\)".*/\1/')
+          if [ "v$v" != "${{ github.ref_name }}" ]; then
+            echo "::error::The tag ${{ github.ref_name }} does not match the version in Cargo.toml (v$v). Make them match."
+            exit 1
+          fi
+          if [ -z "$KEY" ]; then
+            echo "::error::The TAURI_SIGNING_PRIVATE_KEY secret is missing. See docs/RELEASING.md."
+            exit 1
+          fi
+          if grep -q '^PLACEHOLDER' src-tauri/updater.pub; then
+            echo "::error::src-tauri/updater.pub still has the placeholder. See docs/RELEASING.md."
+            exit 1
+          fi
       - name: Linux packages
         if: matrix.os == 'ubuntu-22.04'
         run: |
@@ -34,9 +56,12 @@ jobs:
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
+          args: --bundles ${{ matrix.bundles }}
           tagName: ${{ github.ref_name }}
           releaseName: Berger Launcher ${{ github.ref_name }}
-          releaseBody: Windows installer, Linux .deb and AppImage. Not an official Minecraft product.
+          releaseBody: Windows installer (Berger Launcher_x64-setup.exe), Linux AppImage and .deb. Berger updates itself from here. Not an official Minecraft product.
           releaseDraft: true
           tauriScript: cargo tauri

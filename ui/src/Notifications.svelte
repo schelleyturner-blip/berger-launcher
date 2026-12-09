@@ -1,11 +1,10 @@
 <script>
-  import { call } from './lib.js'
-  import { notes, dismiss } from './store.svelte.js'
+  import { notes, dismiss, ui } from './store.svelte.js'
   let { onpack, onsettings } = $props()
 
   function act(i) {
     notes.open = false
-    if (i.kind === 'app') call('open_url', { url: i.url })
+    if (i.kind === 'app') ui.appUpdate = true
     else onpack(i.pack)
   }
 </script>
@@ -17,7 +16,7 @@
       <button class="body" onclick={() => act(i)}>
         <b>{i.title}</b>
         <span class="muted">{i.detail}</span>
-        <span class="go">{i.kind === 'app' ? 'See what is new' : 'Open pack'}</span>
+        <span class="go">{i.kind === 'app' ? 'Update now' : 'Open pack'}</span>
       </button>
       <button class="x" aria-label="Dismiss" onclick={() => dismiss(i)}>×</button>
     </div>

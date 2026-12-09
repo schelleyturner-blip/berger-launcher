@@ -234,6 +234,19 @@ impl Core {
         self.instances.set_overrides(to, o)
     }
 
+    /// Why Berger must not close right now, if it must not. Updating restarts the app, so it waits for these.
+    pub fn busy_reason(&self) -> Option<String> {
+        if !self.running.lock().unwrap().is_empty() {
+            Some("Close the game first. Updating closes Berger.".into())
+        } else if datamove::busy() {
+            Some("Berger is moving its data folder. Wait for that to finish first.".into())
+        } else if upgrade::run::busy() {
+            Some("A pack upgrade is running. Wait for it to finish first.".into())
+        } else {
+            None
+        }
+    }
+
     /// Worlds and saved servers that can be opened straight from Berger.
     pub fn places(&self, id: &str) -> Result<quickplay::Places> {
         let inst = self.instances.get(id)?;

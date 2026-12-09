@@ -165,6 +165,11 @@ fn key(core: &Core, id: &str) -> String {
 }
 
 /// Upgrades running now, each with its cancel flag.
+/// True while any pack upgrade is running.
+pub fn busy() -> bool {
+    !active().lock().unwrap().is_empty()
+}
+
 fn active() -> &'static Mutex<std::collections::HashMap<String, Arc<AtomicBool>>> {
     static A: OnceLock<Mutex<std::collections::HashMap<String, Arc<AtomicBool>>>> = OnceLock::new();
     A.get_or_init(Default::default)

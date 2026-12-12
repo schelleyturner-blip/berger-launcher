@@ -7,7 +7,7 @@ const defaults = {
   pre_launch: '', wrapper: '', post_exit: '', env: '', check_updates: true,
   client_id: '', show_snapshots: false, hide_curseforge: false, crash_reports: false, max_backups: 10, notify_mods: true,
   audit_offline: false, block_flagged: false, curseforge_proxy: '',
-  sync_options: false, sync_servers: false, sync_resourcepacks: false, keep_tweaks: false
+  sync_options: false, sync_servers: false, sync_resourcepacks: false, keep_tweaks: false, developer: false, dev_server: false
 }
 const sample = {
   mod: [{ name: 'sodium-fabric-0.6.1.jar', size: 1200000, enabled: true, is_dir: false }, { name: 'lithium-fabric-0.14.3.jar', size: 800000, enabled: true, is_dir: false }, { name: 'mapview-1.4.0.jar', size: 300000, enabled: false, is_dir: false }, { name: 'shadyutils-1.0.jar', size: 96000, enabled: true, is_dir: false }, { name: 'custom-private-1.0.jar', size: 410000, enabled: true, is_dir: false }, { name: 'oldlib-0.9.jar', size: 52000, enabled: true, is_dir: false }],
@@ -131,6 +131,16 @@ const mock = {
   sign_in_start: () => ({ user_code: 'AB12CD34', device_code: 'dc', verification_uri: 'https://www.microsoft.com/link', interval: 5, expires_in: 900 }),
   sign_in_poll: () => false, set_active_account: () => null, remove_account: () => null,
   skin_profile: () => ({ id: 'u1', name: 'Turner', skins: [{ id: 's', state: 'ACTIVE', url: SKIN, variant: 'CLASSIC' }], capes: [{ id: 'c1', state: 'ACTIVE', url: 'http://textures.minecraft.net/texture/c1', alias: 'Migrator' }, { id: 'c2', state: 'INACTIVE', url: 'http://textures.minecraft.net/texture/c2', alias: 'Vanilla' }] }),
+  server_catalog: () => ({
+    hosts: [{ id: 'pebble', name: 'Pebble Host', runs_jar: false, note: 'This host runs the server program for you. In its panel, pick the same Minecraft version and loader as the pack, then upload what is in the zip.' }, { id: 'panel', name: 'Another hosting panel', runs_jar: false, note: 'This host runs the server program for you. In its panel, pick the same Minecraft version and loader as the pack, then upload what is in the zip.' }, { id: 'self', name: 'My own computer or VPS', runs_jar: true, note: 'Berger adds the server program and start scripts, so it runs with one double click.' }],
+    software: [{ id: 'auto', name: 'Same as the pack', note: '', can_fetch: true }, { id: 'paper', name: 'Paper (plugins)', note: '', can_fetch: true }, { id: 'vanilla', name: 'Vanilla', note: '', can_fetch: true }],
+    props: [{ key: 'motd', label: 'Message of the day', hint: 'The line players see under the server name.', kind: 'text', default: 'A Minecraft Server', choices: [] }, { key: 'max-players', label: 'Player limit', hint: 'How many people can be on at once.', kind: 'number', default: '20', choices: [] }, { key: 'difficulty', label: 'Difficulty', hint: 'How hard the game is for everyone.', kind: 'choice', default: 'easy', choices: ['peaceful', 'easy', 'normal', 'hard'] }, { key: 'pvp', label: 'Players can hurt each other', hint: 'Turn off for a friendly server.', kind: 'bool', default: 'true', choices: [] }]
+  }),
+  server_config: () => ({ host: 'pebble', software: 'auto', memory_mb: 4096, accept_eula: false, properties: {}, overrides: {} }),
+  server_save: () => null,
+  server_plan: () => ({ mc_version: '1.21.1', loader: 'fabric', loader_version: '0.16.9', java: 21, notes: [], items: [{ file: 'sodium.jar', title: 'Sodium', icon: SKIN, side: 'client', include: false, default_include: false, why: 'Client only. A server cannot load it.' }, { file: 'lithium.jar', title: 'Lithium', icon: null, side: 'both', include: true, default_include: true, why: 'Works on servers.' }, { file: 'fabric-api.jar', title: 'Fabric API', icon: null, side: 'both', include: true, default_include: true, why: 'Works on servers.' }, { file: 'custom.jar', title: 'custom.jar', icon: null, side: 'unknown', include: false, default_include: false, why: 'Not on Modrinth, so Berger cannot tell. Turn it on if it belongs on the server.' }] }),
+  server_build: () => ({ dir: 'C:\\Users\\you\\AppData\\Roaming\\Berger\\servers\\survival', zip: 'C:\\Users\\you\\AppData\\Roaming\\Berger\\servers\\survival.zip', mods: 2, jar: null, notes: [] }),
+  server_open: () => null,
   share_export: () => 'BERGER1:xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx',
   share_preview: () => ({ name: 'Survival Plus', loader: 'fabric', mc_version: '1.21.1', mods: ['Sodium', 'Lithium', 'Fabric API', 'Iris Shaders'].map((t, i) => ({ project: 'p' + i, version: 'v' + i, title: t, number: '1.0' })), others: ['custom-tweak.jar'], missing: 0, update: null }),
   share_install: () => ({ id: 'survival-plus', name: 'Survival Plus' }), share_apply: () => ({ added: 1, updated: 2, removed: 0, skipped: 0, failed: [] }),

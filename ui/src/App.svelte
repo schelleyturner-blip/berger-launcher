@@ -9,6 +9,7 @@
   import Screenshots from './Screenshots.svelte'
   import Palette from './Palette.svelte'
   import PackIcon from './PackIcon.svelte'
+  import Developer from './Developer.svelte'
   import { barIcons } from './barIcons.js'
   import Notifications from './Notifications.svelte'
   import Skins from './Skins.svelte'
@@ -33,7 +34,8 @@
     ['screens', 'Screenshots', 'M4 5h16v14H4zM4 15l5-5 4 4 3-3 4 4'],
     ['settings', 'Settings', 'M4 7h9M17 7h3M4 12h3M11 12h9M4 17h11M19 17h1M13 7a2 2 0 1 0 4 0a2 2 0 1 0-4 0M7 12a2 2 0 1 0 4 0a2 2 0 1 0-4 0M15 17a2 2 0 1 0 4 0a2 2 0 1 0-4 0']
   ]
-  const crumbName = { home: 'Home', accounts: 'Accounts', skins: 'Skins', screens: 'Screenshots', settings: 'Settings' }
+  const devNav = ['developer', 'Developer', 'M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16']
+  const crumbName = { developer: 'Developer', home: 'Home', accounts: 'Accounts', skins: 'Skins', screens: 'Screenshots', settings: 'Settings' }
 
   const openPack = (p) => { pack = p; screen = 'pack' }
   const openUpgrade = (p) => { pack = p; screen = 'upgrade' }
@@ -99,6 +101,8 @@
   call('get_settings').then((s) => {
     prefs.theme = s.theme ?? 'dark'
     prefs.accent = s.accent
+    prefs.developer = !!s.developer
+    prefs.dev_server = !!s.dev_server
     applyTheme(prefs.theme)
     applyAccent(s.accent)
   }).catch(() => {})
@@ -117,7 +121,7 @@
       <div class="mark" title="Berger Launcher"><Burger size={22} /></div>
       <div class="betatag" title="Berger is in beta. Expect rough edges and frequent updates.">BETA</div>
       <div class="icons">
-        {#each nav as [k, t, d]}
+        {#each (prefs.developer ? [...nav.slice(0, -1), devNav, nav[nav.length - 1]] : nav) as [k, t, d]}
           <button class="ico" class:on={screen === k || (k === 'home' && screen === 'pack')} disabled={(k === 'upgrade' || k === 'browse') && !packs.length && !pack} aria-label={t + (k === 'settings' && appUpdateWaiting ? ', update available' : '')} title={k === 'settings' && appUpdateWaiting ? 'Settings (update available)' : t} onclick={() => goto(k)}>
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path {d} /></svg>
             {#if k === 'settings' && appUpdateWaiting}<span class="dot" aria-hidden="true"></span>{/if}
@@ -233,6 +237,7 @@
     <main>
       {#if screen === 'home'}<Home onopen={openPack} onupgrade={openUpgrade} onaccount={() => (screen = 'accounts')} />
       {:else if screen === 'accounts'}<Accounts />
+      {:else if screen === 'developer'}<Developer {packs} />
       {:else if screen === 'skins'}<Skins onaccount={() => (screen = 'accounts')} />
       {:else if screen === 'screens'}<Screenshots />
       {:else if screen === 'browse'}{#key pack?.id}<Browse {pack} {packs} onhome={() => (screen = 'home')} onpick={(id) => (pack = packs.find((p) => p.id === id) ?? pack)} />{/key}

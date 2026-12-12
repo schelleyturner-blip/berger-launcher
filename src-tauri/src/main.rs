@@ -825,6 +825,45 @@ fn import_mrpack(app: AppHandle, core: Shared, path: PathBuf) -> Res<Instance> {
     Ok(inst)
 }
 
+// ---- Server builder (developer mode) ----
+
+#[derive(serde::Serialize)]
+struct ServerCatalog {
+    hosts: &'static [berger_core::server::HostInfo],
+    software: &'static [berger_core::server::SoftwareInfo],
+    props: &'static [berger_core::server::PropInfo],
+}
+
+#[tauri::command]
+fn server_catalog() -> ServerCatalog {
+    ServerCatalog { hosts: &berger_core::server::HOSTS, software: &berger_core::server::SOFTWARE, props: &berger_core::server::PROPS }
+}
+
+#[tauri::command]
+fn server_config(core: Shared, id: String) -> Res<berger_core::server::ServerConfig> {
+    core.server_config(&id).map_err(s)
+}
+
+#[tauri::command]
+fn server_save(core: Shared, id: String, config: berger_core::server::ServerConfig) -> Res<()> {
+    core.server_save(&id, &config).map_err(s)
+}
+
+#[tauri::command]
+async fn server_plan(core: Shared<'_>, id: String) -> Res<berger_core::server::ServerPlan> {
+    core.server_plan(&id).await.map_err(s)
+}
+
+#[tauri::command]
+async fn server_build(core: Shared<'_>, id: String) -> Res<berger_core::server::Built> {
+    core.server_build(&id, &berger_core::download::quiet()).await.map_err(s)
+}
+
+#[tauri::command]
+fn server_open(core: Shared, id: String) -> Res<()> {
+    core.server_open(&id).map_err(s)
+}
+
 // ---- Sharing a pack as a code ----
 
 /// A code for a pack. With `updates`, friends who turn on updates can take later changes.
@@ -1009,6 +1048,12 @@ fn main() {
             check_mrpack,
             import_mrpack,
             installed_icons,
+            server_catalog,
+            server_config,
+            server_save,
+            server_plan,
+            server_build,
+            server_open,
             share_export,
             share_preview,
             share_install,

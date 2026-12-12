@@ -171,13 +171,13 @@ fn loader_key(loader: &str) -> Option<&'static str> {
     })
 }
 
-fn add_file(z: &mut zip::ZipWriter<fs::File>, name: &str, bytes: &[u8]) -> Result<()> {
+pub(crate) fn add_file(z: &mut zip::ZipWriter<fs::File>, name: &str, bytes: &[u8]) -> Result<()> {
     z.start_file(name, zip::write::SimpleFileOptions::default()).map_err(|e| Error::Other(e.to_string()))?;
     z.write_all(bytes)?;
     Ok(())
 }
 
-fn add_tree(z: &mut zip::ZipWriter<fs::File>, root: &Path, rel: &Path, to: &str) -> Result<()> {
+pub(crate) fn add_tree(z: &mut zip::ZipWriter<fs::File>, root: &Path, rel: &Path, to: &str) -> Result<()> {
     for e in fs::read_dir(root.join(rel)).into_iter().flatten().flatten() {
         let r = rel.join(e.file_name());
         if e.metadata()?.is_dir() {

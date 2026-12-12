@@ -61,6 +61,9 @@ pub struct Settings {
     pub sync_resourcepacks: bool,
     /// Keep the mods you added, turned off or removed when a shared pack updates.
     pub keep_tweaks: bool,
+    // Developer mode. Off until you turn it on, and each tool has its own switch.
+    pub developer: bool,
+    pub dev_server: bool,
 }
 
 impl Default for Settings {
@@ -97,6 +100,8 @@ impl Default for Settings {
             sync_servers: false,
             sync_resourcepacks: false,
             keep_tweaks: false,
+            developer: false,
+            dev_server: false,
         }
     }
 }

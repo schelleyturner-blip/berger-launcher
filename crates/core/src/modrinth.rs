@@ -57,6 +57,11 @@ pub struct ProjectInfo {
     pub downloads: u64,
     #[serde(default)]
     pub icon_url: Option<String>,
+    /// "required", "optional" or "unsupported": does it work in the game window, and on a server.
+    #[serde(default)]
+    pub client_side: Option<String>,
+    #[serde(default)]
+    pub server_side: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, Default)]

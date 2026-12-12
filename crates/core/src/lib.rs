@@ -30,6 +30,7 @@ pub mod play;
 pub mod quickplay;
 pub mod screens;
 pub mod settings;
+pub mod server;
 pub mod share;
 pub mod upgrade;
 pub mod usage;

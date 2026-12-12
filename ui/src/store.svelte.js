@@ -110,7 +110,7 @@ export async function loadShell(withSummary = true) {
   shell.counts = (await call('pack_counts').catch(() => ({}))) ?? {}
   if (withSummary) shell.summary = (await call('resource_summary').catch(() => null)) ?? null
 }
-export const prefs = $state({ theme: 'dark', accent: 'graphite' })
+export const prefs = $state({ theme: 'dark', accent: 'graphite', developer: false, dev_server: false })
 
 // The top bar has room for a few small buttons and one main action. The screen that owns them sets them.
 export const bar = $state({ owner: '', utility: [], primary: null })

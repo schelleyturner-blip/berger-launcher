@@ -8,7 +8,7 @@
   import Jvm from './Jvm.svelte'
   import JavaPick from './JavaPick.svelte'
 
-  const sections = ['Appearance', 'Performance', 'Your computer', 'Game window', 'Launch hooks', 'Sharing', 'Jar Audit', 'Notifications', 'Launcher']
+  const sections = ['Appearance', 'Performance', 'Your computer', 'Game window', 'Launch hooks', 'Sharing', 'Developer', 'Jar Audit', 'Notifications', 'Launcher']
   let section = $state('Appearance')
   $effect(() => { setBar('settings', {}) })
 
@@ -201,6 +201,24 @@
         <div><div class="name">Keep my own tweaks on update<Reset label="keep my own tweaks" keys={['keep_tweaks']} {cfg} {defaults} onreset={set} /></div><div class="hint">When a friend's pack updates, keep mods you added, mods you removed and mods you turned off. Off means your pack becomes exactly like theirs. Berger always makes a backup first and shows every change before it happens.</div></div>
         <Toggle on={cfg.keep_tweaks} label="Keep my own tweaks on update" onchange={(v) => set({ keep_tweaks: v })} />
       </div>
+    </div>
+    {/if}
+
+    {#if section === 'Developer'}
+    <div class="card sec">
+      <h2>Developer mode</h2>
+      <div class="hint" style="padding:0 0 4px;max-width:none">For people who run servers or want a closer look at how things work. Off by default. When it is on, a Developer tab appears in the sidebar, and each tool below has its own switch.</div>
+      <div class="field">
+        <div><div class="name">Developer mode<Reset label="developer mode" keys={['developer']} {cfg} {defaults} onreset={set} /></div><div class="hint">Shows the Developer tab.</div></div>
+        <Toggle on={cfg.developer} label="Developer mode" onchange={(v) => { set({ developer: v }); prefs.developer = v }} />
+      </div>
+      {#if cfg.developer}
+      <h2 style="margin-top:12px">Tools</h2>
+      <div class="field">
+        <div><div class="name">Server builder<Reset label="server builder" keys={['dev_server']} {cfg} {defaults} onreset={set} /></div><div class="hint">Turn a pack into server files: the mods that belong on a server, the settings, and a folder and zip for your host.</div></div>
+        <Toggle on={cfg.dev_server} label="Server builder" onchange={(v) => { set({ dev_server: v }); prefs.dev_server = v }} />
+      </div>
+      {/if}
     </div>
     {/if}
 

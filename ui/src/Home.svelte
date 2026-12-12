@@ -1,4 +1,5 @@
 <script>
+  import { tick } from 'svelte'
   import { call, loaderLabel, onDrop, fmtTime, fmtDate } from './lib.js'
   import { installs, games, say, play, notes, shell, packStatus, setBar } from './store.svelte.js'
   import Cover from './Cover.svelte'
@@ -19,6 +20,14 @@
   try { view = localStorage.getItem('berger-home-view') || 'grid' } catch {}
   const setView = (v) => { view = v; try { localStorage.setItem('berger-home-view', v) } catch {} }
   let searchBox
+  let searchOpen = $state(false)
+  async function openSearch() {
+    searchOpen = true
+    await tick()
+    searchBox?.focus()
+  }
+  // Leaving the box empty folds it back to the icon.
+  function closeSearch() { if (!search.trim()) searchOpen = false }
   let incoming = $state(null) // a .mrpack that was dropped: { path, report }
   let others = $state(null) // instances found in other launchers, or a dropped instance folder
   let scanning = $state(false)
@@ -116,14 +125,19 @@
   </div>
 
   <div class="fbar">
-    <label class="find"><span class="sr">Filter packs</span>
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-4-4" /></svg>
-      <input bind:this={searchBox} placeholder="Filter packs" bind:value={search} />
-      <kbd>Ctrl K</kbd>
-    </label>
     <div class="chips">
       <button class="chip" class:on={onlyUpdates} aria-pressed={onlyUpdates} onclick={() => (onlyUpdates = !onlyUpdates)}>Pending updates <span class="tnum">{updating.size}</span></button>
       {#each tags as t}<button class="chip" class:on={filter === t} aria-pressed={filter === t} onclick={() => (filter = filter === t ? '' : t)}>{t}</button>{/each}
+    </div>
+    <div class="find" class:open={searchOpen} role="search">
+      <button class="fico" aria-label="Search packs" aria-expanded={searchOpen} onclick={() => (searchOpen ? searchBox?.focus() : openSearch())}>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-4-4" /></svg>
+        {#if !searchOpen}<span class="tip" role="tooltip">Search</span>{/if}
+      </button>
+      <input bind:this={searchBox} tabindex={searchOpen ? 0 : -1} placeholder="Filter packs" aria-label="Filter packs" bind:value={search} onblur={closeSearch} onkeydown={(e) => { if (e.key === 'Escape') { search = ''; searchOpen = false; e.currentTarget.blur() } }} />
+      {#if search}<button class="fx" aria-label="Clear search" onmousedown={(e) => e.preventDefault()} onclick={() => { search = ''; searchBox?.focus() }}>
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+      </button>{/if}
     </div>
   </div>
 
@@ -268,15 +282,32 @@
   .seg2 button{height:26px;padding:0 12px;background:none;border:0;color:var(--text-2)}
   .seg2 button+button{border-left:1px solid var(--line-strong)}
   .seg2 button.on{background:var(--bg-selected);color:var(--text-1)}
-  .fbar{display:flex;flex-direction:column;gap:8px}
-  .find{display:flex;align-items:center;gap:8px;height:36px;padding:0 12px;background:var(--bg-input);border:1px solid var(--line-strong);border-radius:var(--r-ctl);color:var(--text-3)}
+  .fbar{display:flex;align-items:flex-start;gap:12px;min-height:30px}
+  .fbar .chips{flex:1;min-width:0}
+  /* The search is an icon on the right. It opens leftward, and anything it runs into wraps down. */
+  .find{position:relative;margin-left:auto;display:flex;align-items:center;flex-shrink:0;height:30px;width:30px;border:1px solid transparent;border-radius:var(--r-ctl);background:transparent;color:var(--text-2);overflow:visible;transition:width var(--t-search) var(--ease),background-color var(--t-hover) var(--ease),border-color var(--t-hover) var(--ease)}
+  .find:not(.open):hover{background:var(--bg-hover);color:var(--text-1)}
+  .find.open{width:min(320px,100%);background:var(--bg-input);border-color:var(--line-strong);color:var(--text-3)}
   .find:focus-within{outline:2px solid var(--accent-ring);outline-offset:2px}
-  .find input{flex:1;border:0;background:none;height:100%;outline:0;color:var(--text-1);cursor:text}
-  kbd{font:400 11px var(--font-mono);color:var(--text-3);border:1px solid var(--line);border-radius:var(--r-ctl);padding:0 6px;line-height:18px}
+  .fico{position:relative;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;flex-shrink:0;padding:0;background:none;border:0;color:inherit}
+  .find input{flex:1;min-width:0;width:0;border:0;background:none;height:100%;outline:0;padding:0;color:var(--text-1);cursor:text;opacity:0;transition:opacity var(--t-hover) var(--ease)}
+  .find.open input{opacity:1;width:auto}
+  .fx{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;margin-right:2px;background:none;border:0;border-radius:var(--r-ctl);color:var(--text-3)}
+  .fx:hover{background:var(--bg-hover);color:var(--text-1)}
+  .tip{position:absolute;top:calc(100% + 6px);right:0;z-index:90;width:max-content;padding:4px 8px;background:var(--bg-overlay);border:1px solid var(--line-strong);border-radius:var(--r-ctl);font-size:12px;color:var(--text-1);opacity:0;visibility:hidden;pointer-events:none;transition:opacity var(--t-hover) var(--ease)}
+  .fico:hover .tip,.fico:focus-visible .tip{opacity:1;visibility:visible}
   .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
   .chips{display:flex;gap:8px;flex-wrap:wrap}
   .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(256px,1fr));gap:16px}
-  .pack{position:relative;display:flex;flex-direction:column;background:var(--bg-raised);border:1px solid var(--line);border-radius:var(--r-panel);overflow:hidden;transition:border-color var(--t-hover) var(--ease)}
+  .pack{position:relative;display:flex;flex-direction:column;background:var(--bg-raised);border:1px solid var(--line);border-radius:var(--r-panel);overflow:hidden;transition:border-color var(--t-hover) var(--ease),transform var(--t-hover) var(--ease);animation:rise var(--t-page) var(--ease) backwards}
+  .pack:hover{transform:translateY(-1px)}
+  .grid>:nth-child(2) .pack,.grid>.pack:nth-child(2){animation-delay:30ms}
+  .grid>:nth-child(3) .pack,.grid>.pack:nth-child(3){animation-delay:60ms}
+  .grid>:nth-child(4) .pack,.grid>.pack:nth-child(4){animation-delay:90ms}
+  .grid>:nth-child(5) .pack,.grid>.pack:nth-child(5){animation-delay:120ms}
+  .grid>:nth-child(6) .pack,.grid>.pack:nth-child(6){animation-delay:150ms}
+  .grid>:nth-child(7) .pack,.grid>.pack:nth-child(7){animation-delay:180ms}
+  .grid>:nth-child(8) .pack,.grid>.pack:nth-child(8){animation-delay:210ms}
   .pack:hover{border-color:var(--line-strong)}
   .pack::before{content:'';position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--line-strong);z-index:1}
   .pack.ok::before{background:var(--ok)}.pack.warn::before{background:var(--warn)}.pack.bad::before{background:var(--bad)}

@@ -10,11 +10,12 @@
   import Palette from './Palette.svelte'
   import PackIcon from './PackIcon.svelte'
   import Developer from './Developer.svelte'
+  import WindowControls from './WindowControls.svelte'
   import { barIcons } from './barIcons.js'
   import Notifications from './Notifications.svelte'
   import Skins from './Skins.svelte'
   import AppUpdate from './AppUpdate.svelte'
-  import { call, applyAccent, applyTheme, resolveTheme, fmtBytes, loaderLabel } from './lib.js'
+  import { call, applyAccent, applyTheme, applyColors, applyMotion, resolveTheme, fmtBytes, loaderLabel } from './lib.js'
   import { toast, notes, bar, shell, prefs, packStatus, loadShell, checkUpdates, ui, watchInstalls, watchGames, loadAccounts, activeAccount } from './store.svelte.js'
 
   let screen = $state('home')
@@ -105,6 +106,8 @@
     prefs.dev_server = !!s.dev_server
     applyTheme(prefs.theme)
     applyAccent(s.accent)
+    applyColors(s.colors_light, s.colors_dark)
+    applyMotion(s.animations)
   }).catch(() => {})
 
   // A small dot on Settings while a newer Berger is waiting. The Updates bell shows it too.
@@ -118,7 +121,7 @@
 <div class="shell">
   <aside class="rail" class:collapsed>
     <div class="strip">
-      <div class="mark" title="Berger Launcher"><Burger size={22} /></div>
+      <div class="mark" title="Berger Launcher" data-tauri-drag-region><Burger size={22} /></div>
       <div class="betatag" title="Berger is in beta. Expect rough edges and frequent updates.">BETA</div>
       <div class="icons">
         {#each (prefs.developer ? [...nav.slice(0, -1), devNav, nav[nav.length - 1]] : nav) as [k, t, d]}
@@ -180,8 +183,8 @@
   </aside>
 
   <div class="col">
-    <header class="top">
-      <nav class="crumbs" aria-label="Breadcrumb">
+    <header class="top" data-tauri-drag-region>
+      <nav class="crumbs" aria-label="Breadcrumb" data-tauri-drag-region>
         {#if onPackScreen}
           <button class="crumb" onclick={() => (screen = 'home')}>Instances</button><span class="sep" aria-hidden="true">/</span>
           <div class="sw">
@@ -200,10 +203,11 @@
             {/if}
           </div>
           {#if screen !== 'pack'}<span class="sep" aria-hidden="true">/</span><span class="crumb cur">{screen === 'browse' ? 'Browse' : 'Upgrade Center'}</span>{/if}
-        {:else}
+        {:else if screen !== 'home'}
           <span class="crumb cur">{crumbName[screen] ?? 'Home'}</span>
         {/if}
       </nav>
+      <div class="drag" data-tauri-drag-region></div>
       <div class="acts">
         {#if owned}
           {#each bar.utility.filter((u) => !u.more) as u}
@@ -233,6 +237,7 @@
           {#if bar.primary}<button class="btn primary lg" disabled={bar.primary.disabled} onclick={bar.primary.run}>{bar.primary.label}</button>{/if}
         {/if}
       </div>
+      <WindowControls />
     </header>
     <main>
       {#if screen === 'home'}<Home onopen={openPack} onupgrade={openUpgrade} onaccount={() => (screen = 'accounts')} />
@@ -256,10 +261,11 @@
 
 <style>
   .shell{display:flex;height:100%}
-  .rail{position:relative;display:flex;width:240px;flex-shrink:0;background:var(--bg-sidebar);border-right:1px solid var(--line)}
+  .rail{position:relative;display:flex;width:240px;flex-shrink:0;transition:width var(--t-drawer) var(--ease);background:var(--bg-sidebar);border-right:1px solid var(--line)}
   .rail.collapsed{width:52px}
   .strip{width:48px;flex-shrink:0;display:flex;flex-direction:column;align-items:center;padding:8px 0;gap:4px;border-right:1px solid var(--line-faint)}
   .rail.collapsed .strip{width:51px;border-right:0}
+  .mark :global(*){pointer-events:none}
   .mark{height:32px;display:flex;align-items:center;justify-content:center;margin-bottom:8px}
   .icons,.bottom{display:flex;flex-direction:column;align-items:center;gap:4px}
   .bottom{margin-top:auto}
@@ -288,7 +294,7 @@
   .seg i{display:block;height:100%;background:var(--accent)}
   .seg i.bk{background:var(--text-3)}
   .col{flex:1;min-width:0;display:flex;flex-direction:column;height:100%}
-  .top{height:48px;flex-shrink:0;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:0 16px 0 24px;border-bottom:1px solid var(--line);background:var(--bg-base)}
+  .top{height:48px;flex-shrink:0;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:0 8px 0 24px;border-bottom:1px solid var(--line);background:var(--bg-base);user-select:none}
   .crumbs{display:flex;align-items:center;gap:8px;min-width:0}
   .sep{color:var(--text-3)}
   .crumb{background:none;border:0;padding:2px 4px;border-radius:var(--r-ctl);color:var(--text-2);display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
@@ -299,6 +305,7 @@
   .mi{display:flex;justify-content:space-between;gap:16px;width:100%;height:28px;align-items:center;padding:0 8px;background:none;border:0;border-radius:var(--r-ctl);text-align:left}
   .mi:hover{background:var(--bg-hover)}
   .mi.on{background:var(--bg-selected)}
+  .drag{flex:1;align-self:stretch;min-width:16px}
   .acts{display:flex;align-items:center;gap:6px}
   .ibtn{position:relative;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;background:none;border:1px solid transparent;border-radius:var(--r-ctl);color:var(--text-2);transition:background-color var(--t-hover) var(--ease),color var(--t-hover) var(--ease)}
   .ibtn:hover:not(:disabled),.ibtn.open{background:var(--bg-hover);color:var(--text-1)}

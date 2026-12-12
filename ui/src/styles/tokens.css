@@ -38,13 +38,16 @@
   --r-ctl:4px;--r-panel:6px;--r-modal:8px;
 
   --ease:cubic-bezier(.2,0,0,1);
-  --t-hover:120ms;--t-drawer:160ms;--t-dialog:200ms;
+  --t-hover:120ms;--t-drawer:160ms;--t-dialog:200ms;--t-page:180ms;--t-pop:140ms;--t-search:200ms;
   --scrim:rgb(0 0 0 / .45);
 
   /* Older component names, so every screen follows the theme. */
   --bg:var(--bg-base);--side:var(--bg-sidebar);--card:var(--bg-raised);--line2:var(--line-strong);
   --text:var(--text-1);--mute:var(--text-2);--dim:var(--text-3);
 }
-@media (prefers-reduced-motion:reduce){:root{--t-hover:0ms;--t-drawer:0ms;--t-dialog:0ms}}
+@media (prefers-reduced-motion:reduce){:root{--t-hover:0ms;--t-drawer:0ms;--t-dialog:0ms;--t-page:0ms;--t-pop:0ms;--t-search:0ms}}
+/* Settings, Animations off: nothing moves at all. */
+[data-motion='off']{--t-hover:0ms;--t-drawer:0ms;--t-dialog:0ms;--t-page:0ms;--t-pop:0ms;--t-search:0ms}
+[data-motion='off'] *,[data-motion='off'] *::before,[data-motion='off'] *::after{animation:none!important;transition:none!important}
 
 .tnum{font-variant-numeric:tabular-nums}

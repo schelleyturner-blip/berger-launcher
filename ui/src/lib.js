@@ -7,7 +7,7 @@ const defaults = {
   pre_launch: '', wrapper: '', post_exit: '', env: '', check_updates: true,
   client_id: '', show_snapshots: false, hide_curseforge: false, crash_reports: false, max_backups: 10, notify_mods: true,
   audit_offline: false, block_flagged: false, curseforge_proxy: '',
-  sync_options: false, sync_servers: false, sync_resourcepacks: false, keep_tweaks: false, developer: false, dev_server: false
+  sync_options: false, sync_servers: false, sync_resourcepacks: false, keep_tweaks: false, developer: false, dev_server: false, colors_light: {}, colors_dark: {}, animations: true
 }
 const sample = {
   mod: [{ name: 'sodium-fabric-0.6.1.jar', size: 1200000, enabled: true, is_dir: false }, { name: 'lithium-fabric-0.14.3.jar', size: 800000, enabled: true, is_dir: false }, { name: 'mapview-1.4.0.jar', size: 300000, enabled: false, is_dir: false }, { name: 'shadyutils-1.0.jar', size: 96000, enabled: true, is_dir: false }, { name: 'custom-private-1.0.jar', size: 410000, enabled: true, is_dir: false }, { name: 'oldlib-0.9.jar', size: 52000, enabled: true, is_dir: false }],
@@ -402,6 +402,53 @@ export function applyTheme(mode) {
   root.setAttribute('data-theme', resolveTheme(mode))
   void root.offsetHeight
   requestAnimationFrame(() => root.classList.remove('no-anim'))
+}
+// The colors a person can change. Each has a name, a short note, and the value the theme ships with.
+export const colorGroups = [
+  { title: 'Backgrounds', items: [
+    ['bg-base', 'Window', 'Behind everything', { light: '#EAE8E3', dark: '#181817' }],
+    ['bg-sidebar', 'Sidebar', 'The left rail and the info strip', { light: '#E2DFD7', dark: '#131312' }],
+    ['bg-raised', 'Cards', 'Panels and cards', { light: '#F4F2ED', dark: '#21201F' }],
+    ['bg-overlay', 'Menus', 'Menus, tooltips and dialogs', { light: '#F9F8F5', dark: '#292826' }],
+    ['bg-input', 'Inputs', 'Text boxes and drop-downs', { light: '#F9F8F5', dark: '#141413' }]
+  ] },
+  { title: 'Text', items: [
+    ['text-1', 'Main text', 'Titles and body. Lines and hover shades follow it', { light: '#181817', dark: '#EAE8E3' }],
+    ['text-2', 'Soft text', 'Hints and secondary text', { light: '#4E4C47', dark: '#A3A098' }],
+    ['text-3', 'Faint text', 'Placeholders and disabled', { light: '#737069', dark: '#75726B' }]
+  ] },
+  { title: 'Buttons', items: [
+    ['btn-primary-bg', 'Main button', 'The filled buttons, like Play', { light: '#181817', dark: '#EAE8E3' }],
+    ['btn-primary-fg', 'Main button text', 'Text on the filled buttons', { light: '#F4F2ED', dark: '#181817' }]
+  ] },
+  { title: 'Status', items: [
+    ['ok', 'Good', 'Ready, verified, done', { light: '#1F7A4C', dark: '#3ECF8E' }],
+    ['warn', 'Warning', 'Needs a look', { light: '#9A6715', dark: '#E0B062' }],
+    ['bad', 'Problem', 'Errors and flagged files', { light: '#B83B32', dark: '#E0685F' }],
+    ['info', 'Info', 'Known files and notes', { light: '#2563EB', dark: '#5B9BF8' }]
+  ] }
+]
+
+// Your colors go in one style tag, after the built-in themes, so they win. Lines and hover shades are made from the text color.
+export function applyColors(light = {}, dark = {}) {
+  let el = document.getElementById('berger-colors')
+  if (!el) { el = document.createElement('style'); el.id = 'berger-colors'; document.head.appendChild(el) }
+  const block = (sel, c) => {
+    const rows = Object.entries(c || {}).filter(([k, v]) => /^#[0-9a-f]{6}$/i.test(v) && colorGroups.some((g) => g.items.some((i) => i[0] === k))).map(([k, v]) => `--${k}:${v};`)
+    if (c?.['text-1'] && /^#[0-9a-f]{6}$/i.test(c['text-1'])) {
+      const t = c['text-1']
+      const mix = (p) => `color-mix(in srgb,${t} ${p}%,transparent)`
+      rows.push(`--bg-hover:${mix(5)};--bg-selected:${mix(9)};--line-faint:${mix(8)};--line:${mix(14)};--line-strong:${mix(26)};`)
+    }
+    return rows.length ? `${sel}{${rows.join('')}}` : ''
+  }
+  el.textContent = block(":root[data-theme='light']", light) + block(":root[data-theme='dark']", dark)
+}
+
+// Animations on or off. Off sets every transition to zero.
+export function applyMotion(on) {
+  document.documentElement.setAttribute('data-motion', on === false ? 'off' : 'on')
+  try { localStorage.setItem('berger-motion', on === false ? 'off' : 'on') } catch {}
 }
 export const fmtBytes = (n) => (n >= 1e9 ? (n / 1e9).toFixed(1) + ' GB' : n >= 1e6 ? Math.round(n / 1e6) + ' MB' : n >= 1e3 ? Math.round(n / 1e3) + ' KB' : n + ' B')
 

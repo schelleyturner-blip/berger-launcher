@@ -1,7 +1,20 @@
 //! App settings, per-pack overrides, and the performance presets.
 use crate::Result;
 use serde::{Deserialize, Serialize};
-use std::{fs, path::PathBuf, sync::Mutex};
+use std::{collections::BTreeMap, fs, path::PathBuf, sync::Mutex};
+
+/// The colors a person can change, per light or dark mode. Anything else is dropped when settings are saved.
+pub const COLOR_KEYS: [&str; 14] = [
+    "bg-base", "bg-sidebar", "bg-raised", "bg-overlay", "bg-input", "text-1", "text-2", "text-3", "btn-primary-bg", "btn-primary-fg", "ok", "warn", "bad", "info",
+];
+
+/// Keep only known color names with a plain #rrggbb value.
+pub fn clean_colors(m: &BTreeMap<String, String>) -> BTreeMap<String, String> {
+    m.iter()
+        .filter(|(k, v)| COLOR_KEYS.contains(&k.as_str()) && v.len() == 7 && v.starts_with('#') && v[1..].chars().all(|c| c.is_ascii_hexdigit()))
+        .map(|(k, v)| (k.clone(), v.to_ascii_lowercase()))
+        .collect()
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -64,6 +77,11 @@ pub struct Settings {
     // Developer mode. Off until you turn it on, and each tool has its own switch.
     pub developer: bool,
     pub dev_server: bool,
+    // Customize colors. Only the colors you changed are stored, one set per mode.
+    pub colors_light: BTreeMap<String, String>,
+    pub colors_dark: BTreeMap<String, String>,
+    /// Small transitions and fades. Turn off for none at all.
+    pub animations: bool,
 }
 
 impl Default for Settings {
@@ -102,6 +120,9 @@ impl Default for Settings {
             keep_tweaks: false,
             developer: false,
             dev_server: false,
+            colors_light: BTreeMap::new(),
+            colors_dark: BTreeMap::new(),
+            animations: true,
         }
     }
 }
@@ -182,7 +203,9 @@ impl Store {
     pub fn get(&self) -> Settings {
         self.cur.lock().unwrap().clone()
     }
-    pub fn set(&self, s: Settings) -> Result<()> {
+    pub fn set(&self, mut s: Settings) -> Result<()> {
+        s.colors_light = clean_colors(&s.colors_light);
+        s.colors_dark = clean_colors(&s.colors_dark);
         if let Some(dir) = self.path.parent() {
             fs::create_dir_all(dir)?;
         }
@@ -205,6 +228,19 @@ mod tests {
         assert!(r.fullscreen);
         assert_eq!(r.width, g.width);
         assert_eq!(g.resolve(&Overrides::default()), g);
+    }
+
+    #[test]
+    fn only_real_colors_are_kept() {
+        let mut m = BTreeMap::new();
+        m.insert("bg-base".to_owned(), "#ABCDEF".to_owned());
+        m.insert("bg-sidebar".to_owned(), "red".to_owned());
+        m.insert("evil".to_owned(), "#000000".to_owned());
+        m.insert("text-1".to_owned(), "#12345".to_owned());
+        let c = clean_colors(&m);
+        assert_eq!(c.len(), 1);
+        assert_eq!(c["bg-base"], "#abcdef");
+        assert!(Settings::default().animations);
     }
 
     #[test]

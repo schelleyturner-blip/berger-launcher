@@ -2,6 +2,10 @@
 html,body,#app{height:100%;margin:0}
 body{background:var(--bg-base);color:var(--text-1);font:400 13px/20px var(--font-ui);overflow:hidden;font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
 /* While the theme changes, nothing animates, so the switch is instant. */
+@keyframes rise{from{opacity:0;transform:translateY(6px)}}
+@keyframes pop{from{opacity:0;transform:translateY(-3px) scale(.97)}}
+@keyframes fade{from{opacity:0}}
+@keyframes toastin{from{opacity:0;transform:translateY(8px)}}
 .no-anim,.no-anim *{transition:none!important}
 button,input,select,textarea{font:inherit;color:inherit;cursor:pointer}
 input,select,textarea{cursor:text}
@@ -22,7 +26,8 @@ h2{font-weight:500}
 .muted{color:var(--text-2)}
 
 .card,.panel{border:1px solid var(--line);background:var(--bg-raised);border-radius:var(--r-panel)}
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:28px;padding:0 12px;background:transparent;border:1px solid var(--line-strong);border-radius:var(--r-ctl);font-size:13px;white-space:nowrap;transition:background-color var(--t-hover) var(--ease),border-color var(--t-hover) var(--ease)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:28px;padding:0 12px;background:transparent;border:1px solid var(--line-strong);border-radius:var(--r-ctl);font-size:13px;white-space:nowrap;transition:background-color var(--t-hover) var(--ease),border-color var(--t-hover) var(--ease),transform 80ms var(--ease)}
+.btn:active:not(:disabled){transform:scale(.97)}
 .btn:hover:not(:disabled){background:var(--bg-hover)}
 .btn.on{background:var(--bg-selected)}
 .btn.solid,.btn.light,.btn.primary{background:var(--btn-primary-bg);border-color:var(--btn-primary-bg);color:var(--btn-primary-fg);font-weight:500}
@@ -30,7 +35,7 @@ h2{font-weight:500}
 .btn.lg{height:30px}
 .btn:disabled{opacity:.45;cursor:default}
 .page>*{flex-shrink:0}
-.page{padding:20px 32px 32px;display:flex;flex-direction:column;gap:16px;height:100%;overflow-y:auto}
+.page{padding:20px 32px 32px;display:flex;flex-direction:column;gap:16px;height:100%;overflow-y:auto;animation:rise var(--t-page) var(--ease) backwards}
 .err{color:var(--bad);font-size:13px}
 .sec{padding:4px 20px}
 .sec h2{margin:16px 0 4px;font-size:11px;line-height:16px;letter-spacing:.04em;color:var(--text-2);text-transform:uppercase}
@@ -55,7 +60,7 @@ button.chip.on{background:var(--bg-selected);color:var(--text-1);border-color:va
 .bar i{display:block;height:100%;background:var(--accent);transition:width var(--t-drawer) var(--ease)}
 .sdot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--line-strong);flex-shrink:0}
 .sdot.ok{background:var(--ok)}.sdot.warn{background:var(--warn)}.sdot.bad{background:var(--bad)}.sdot.info{background:var(--info)}
-.toast{position:fixed;right:20px;bottom:20px;max-width:380px;padding:12px 16px;border-radius:var(--r-panel);background:var(--bg-overlay);border:1px solid var(--line-strong);border-left:3px solid var(--ok);z-index:90;font-size:13px}
+.toast{position:fixed;right:20px;bottom:20px;max-width:380px;padding:12px 16px;border-radius:var(--r-panel);background:var(--bg-overlay);border:1px solid var(--line-strong);border-left:3px solid var(--ok);z-index:90;font-size:13px;animation:toastin var(--t-pop) var(--ease) backwards}
 .toast.bad{border-left-color:var(--bad)}
 .tabs{display:flex;gap:20px;border-bottom:1px solid var(--line)}
 .tabs button{background:none;border:0;border-bottom:2px solid transparent;padding:0 0 8px;color:var(--text-2);font-size:13px;margin-bottom:-1px}
@@ -63,5 +68,5 @@ button.chip.on{background:var(--bg-selected);color:var(--text-1);border-color:va
 .tabs button.on{color:var(--text-1);border-color:var(--accent)}
 input[type=checkbox],input[type=radio],input[type=range]{accent-color:var(--text-1)}
 .drawer{background:var(--bg-sidebar);border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:12px 16px}
-.scrim{position:fixed;inset:0;background:var(--scrim);z-index:80}
-.modal{background:var(--bg-overlay);border:1px solid var(--line-strong);border-radius:var(--r-modal)}
+.scrim{position:fixed;inset:0;background:var(--scrim);z-index:80;animation:fade var(--t-pop) var(--ease) backwards}
+.modal{background:var(--bg-overlay);border:1px solid var(--line-strong);border-radius:var(--r-modal);animation:pop var(--t-pop) var(--ease) backwards}

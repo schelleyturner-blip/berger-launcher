@@ -1,5 +1,5 @@
 <script>
-  import { call, applyAccent, applyTheme, accents, themeModes } from './lib.js'
+  import { call, applyAccent, applyTheme, applyColors, applyMotion, accents, themeModes, colorGroups, resolveTheme } from './lib.js'
   import { say, checkUpdates, setBar, prefs, ui, notes } from './store.svelte.js'
   import Toggle from './Toggle.svelte'
   import DataFolder from './DataFolder.svelte'
@@ -8,8 +8,16 @@
   import Jvm from './Jvm.svelte'
   import JavaPick from './JavaPick.svelte'
 
-  const sections = ['Appearance', 'Performance', 'Your computer', 'Game window', 'Launch hooks', 'Sharing', 'Developer', 'Jar Audit', 'Notifications', 'Launcher']
+  const sections = ['Appearance', 'Customize', 'Performance', 'Your computer', 'Game window', 'Launch hooks', 'Sharing', 'Developer', 'Jar Audit', 'Notifications', 'Launcher']
   let section = $state('Appearance')
+  // Customize colors: one set for light, one for dark. Start on the mode you are using now.
+  let colorMode = $state(resolveTheme(prefs.theme))
+  const colorKey = $derived(colorMode === 'dark' ? 'colors_dark' : 'colors_light')
+  const colorOf = (k, dflt) => cfg?.[colorKey]?.[k] ?? dflt[colorMode]
+  const changed = $derived(Object.keys(cfg?.[colorKey] ?? {}).length)
+  function setColor(k, v) { set({ [colorKey]: { ...cfg[colorKey], [k]: v } }) }
+  function resetColor(k) { const c = { ...cfg[colorKey] }; delete c[k]; set({ [colorKey]: c }) }
+  function resetColors() { set({ [colorKey]: {} }) }
   $effect(() => { setBar('settings', {}) })
 
   let cfg = $state(null)
@@ -41,6 +49,8 @@
     Object.assign(cfg, patch)
     if ('accent' in patch) { prefs.accent = cfg.accent; applyAccent(cfg.accent) }
     if ('theme' in patch) { prefs.theme = cfg.theme; applyTheme(cfg.theme) }
+    if ('colors_light' in patch || 'colors_dark' in patch) applyColors(cfg.colors_light, cfg.colors_dark)
+    if ('animations' in patch) applyMotion(cfg.animations)
     if ('notify_mods' in patch || 'check_updates' in patch) renotify = true
     clearTimeout(timer)
     timer = setTimeout(async () => {
@@ -84,8 +94,43 @@
         </div>
       </div>
       <div class="field">
+        <div><div class="name">Animations<Reset label="animations" keys={['animations']} {cfg} {defaults} onreset={set} /></div><div class="hint">Small fades and slides when screens, menus and search open. Turn off for none at all.</div></div>
+        <Toggle on={cfg.animations} label="Animations" onchange={(v) => set({ animations: v })} />
+      </div>
+      <div class="field">
         <div><div class="name">Ping servers during upgrade preview<Reset label="ping servers during upgrade preview" keys={['ping_servers']} {cfg} {defaults} onreset={set} /></div><div class="hint">The upgrade preview checks which of your saved servers answer, to say whether they match the new version. Only servers you saved are contacted.</div></div>
         <Toggle on={cfg.ping_servers} label="Ping servers during upgrade preview" onchange={(v) => set({ ping_servers: v })} />
+      </div>
+    </div>
+    {/if}
+
+    {#if section === 'Customize'}
+    <div class="card sec">
+      <h2>Customize colors</h2>
+      <div class="field">
+        <div><div class="name">Editing</div><div class="hint">Light and dark each keep their own colors. Only the ones you change are saved. The accent color has its own picker under Appearance.</div></div>
+        <div class="seg2" role="radiogroup" aria-label="Which mode to edit">
+          <button role="radio" aria-checked={colorMode === 'light'} class:on={colorMode === 'light'} onclick={() => (colorMode = 'light')}>Light</button>
+          <button role="radio" aria-checked={colorMode === 'dark'} class:on={colorMode === 'dark'} onclick={() => (colorMode = 'dark')}>Dark</button>
+        </div>
+      </div>
+      {#each colorGroups as g}
+        <h2 style="margin-top:12px">{g.title}</h2>
+        {#each g.items as [k, name, note, dflt]}
+          {@const v = colorOf(k, dflt)}
+          {@const custom = !!cfg[colorKey]?.[k]}
+          <div class="field">
+            <div><div class="name">{name}{#if custom}<button class="rs" onclick={() => resetColor(k)} aria-label="Reset {name} to the default">Reset</button>{/if}</div><div class="hint">{note}</div></div>
+            <div class="ctl">
+              <span class="mono hex">{v.toUpperCase()}</span>
+              <label class="well" style="background:{v}"><input type="color" value={v} oninput={(e) => setColor(k, e.currentTarget.value)} aria-label="{name} color" /></label>
+            </div>
+          </div>
+        {/each}
+      {/each}
+      <div class="field">
+        <div><div class="name">Start over</div><div class="hint">Puts every {colorMode} color back to the original. {colorMode === 'dark' ? 'Light' : 'Dark'} is not touched.</div></div>
+        <button class="btn" disabled={!changed} onclick={resetColors}>Reset {colorMode} colors</button>
       </div>
     </div>
     {/if}
@@ -307,6 +352,11 @@
   .sw.on{border-color:var(--text-1);color:var(--text-1)}
   .sw i{display:block;width:16px;height:16px;border-radius:2px;flex-shrink:0}
   .custom input{width:16px;height:16px;padding:0;border:0;background:none;flex-shrink:0}
+  .rs{margin-left:8px;padding:0;background:none;border:0;color:var(--text-2);font-size:12px;text-decoration:underline}
+  .rs:hover{color:var(--text-1)}
+  .hex{font-size:12px;color:var(--text-2)}
+  .well{position:relative;display:block;width:36px;height:24px;border:1px solid var(--line-strong);border-radius:var(--r-ctl);overflow:hidden;cursor:pointer}
+  .well input{position:absolute;inset:-6px;width:60px;height:40px;opacity:0;cursor:pointer;padding:0;border:0}
   .field.col{flex-direction:column;align-items:stretch;gap:8px}
   .wide{width:100%}
   .tiers{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}

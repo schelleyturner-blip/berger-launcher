@@ -8,6 +8,7 @@
   import Accounts from './Accounts.svelte'
   import Screenshots from './Screenshots.svelte'
   import Palette from './Palette.svelte'
+  import PackIcon from './PackIcon.svelte'
   import Notifications from './Notifications.svelte'
   import Skins from './Skins.svelte'
   import AppUpdate from './AppUpdate.svelte'
@@ -146,7 +147,7 @@
             <div class="kicker grp">Pinned</div>
             {#each pinned as p (p.id)}
               <button class="prow" class:on={screen === 'pack' && pack?.id === p.id} onclick={() => openPack(p)}>
-                <span class="sdot {packStatus(p) === 'idle' ? '' : packStatus(p)}"></span><span class="nm">{p.name}</span><span class="n tnum">{shell.counts[p.id] ?? ''}</span>
+                <PackIcon pack={p} size={18} status={packStatus(p) === 'idle' ? '' : packStatus(p)} /><span class="nm">{p.name}</span><span class="n tnum">{shell.counts[p.id] ?? ''}</span>
               </button>
             {/each}
           {/if}
@@ -154,7 +155,7 @@
             <div class="kicker grp">{pinned.length ? 'Other packs' : 'Packs'}</div>
             {#each others as p (p.id)}
               <button class="prow" class:on={screen === 'pack' && pack?.id === p.id} onclick={() => openPack(p)}>
-                <span class="sdot {packStatus(p) === 'idle' ? '' : packStatus(p)}"></span><span class="nm">{p.name}</span><span class="n tnum">{shell.counts[p.id] ?? ''}</span>
+                <PackIcon pack={p} size={18} status={packStatus(p) === 'idle' ? '' : packStatus(p)} /><span class="nm">{p.name}</span><span class="n tnum">{shell.counts[p.id] ?? ''}</span>
               </button>
             {/each}
           {/if}

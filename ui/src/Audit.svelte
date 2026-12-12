@@ -1,9 +1,9 @@
 <script>
   import { call, fmtDate, fmtSize, trustMeta, trustText } from './lib.js'
   import { say } from './store.svelte.js'
-  import TrustDot from './TrustDot.svelte'
+  import Icon from './Icon.svelte'
 
-  let { pack, report, busy, focus, onrun, onclose, onchanged } = $props()
+  let { pack, report, icons = {}, busy, focus, onrun, onclose, onchanged } = $props()
 
   let chip = $state('all')
   let open = $state('')
@@ -81,7 +81,7 @@
     {#each shown as e (e.name)}
       <div class="row" class:off={!e.enabled}>
         <div class="line">
-          <TrustDot entry={e} onclick={() => (open = open === e.name ? '' : e.name)} />
+          <button class="ib" class:review={e.trust === 'flagged'} title="{trustMeta[e.trust].label}. {trustText(e, true)}" aria-label="{trustMeta[e.trust].label}: {e.name}. Open details" onclick={() => (open = open === e.name ? '' : e.name)}><Icon src={icons[e.name.replace(/\.disabled$/, '')]} name={label(e)} size={22} /></button>
           <button class="name" aria-expanded={open === e.name} onclick={() => (open = open === e.name ? '' : e.name)}>{label(e)}</button>
           <span class="muted st">{trustMeta[e.trust].label}</span>
           {#if e.cached}<span class="chip">Cached</span>{/if}
@@ -146,6 +146,8 @@
   .list{display:flex;flex-direction:column;border-top:1px solid var(--line-faint)}
   .row{border-bottom:1px solid var(--line-faint)}
   .row.off .name{opacity:.6}
+  .ib{display:block;width:22px;height:22px;padding:0;border:0;background:none;border-radius:5px;flex-shrink:0;cursor:pointer}
+  .ib.review{box-shadow:0 0 0 2px var(--bad)}
   .line{display:flex;align-items:center;gap:10px;min-height:36px}
   .name{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:none;border:0;padding:0;text-align:left;font-size:13px;color:var(--text-1)}
   .name.plain{cursor:default}

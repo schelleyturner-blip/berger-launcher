@@ -55,6 +55,8 @@ pub struct ProjectInfo {
     pub categories: Vec<String>,
     #[serde(default)]
     pub downloads: u64,
+    #[serde(default)]
+    pub icon_url: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, Default)]

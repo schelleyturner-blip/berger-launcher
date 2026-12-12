@@ -145,6 +145,35 @@ impl Core {
         Ok(install::load(&dir).into_iter().filter(|r| install::on_disk(&dir, r).is_some()).collect())
     }
 
+    /// Records with their pictures. Packs made before pictures were kept get them filled in here, in one request, then saved.
+    pub async fn records_with_icons(&self, id: &str) -> Result<Vec<install::Record>> {
+        let dir = self.instances.dir(id)?;
+        let mut all = install::load(&dir);
+        let missing: Vec<String> = all.iter().filter(|r| r.icon.is_none()).map(|r| r.project_id.clone()).collect::<std::collections::HashSet<_>>().into_iter().collect();
+        if !missing.is_empty() {
+            let mut icons = std::collections::HashMap::new();
+            for part in missing.chunks(100) {
+                // A failed lookup just means no pictures this time. The list still works.
+                for p in self.modrinth.projects(part).await.unwrap_or_default() {
+                    if let Some(u) = install::icon_of(&p.icon_url) {
+                        icons.insert(p.id, u);
+                    }
+                }
+            }
+            let mut changed = false;
+            for r in all.iter_mut().filter(|r| r.icon.is_none()) {
+                if let Some(u) = icons.get(&r.project_id) {
+                    r.icon = Some(u.clone());
+                    changed = true;
+                }
+            }
+            if changed {
+                install::save(&dir, &all)?;
+            }
+        }
+        Ok(all.into_iter().filter(|r| install::on_disk(&dir, r).is_some()).collect())
+    }
+
     pub fn installed_projects(&self, id: &str) -> Result<Vec<String>> {
         Ok(install::installed_ids(&self.instances.dir(id)?))
     }

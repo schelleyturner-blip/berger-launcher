@@ -126,7 +126,7 @@ const mock = {
   get_settings: () => ({ ...defaults, theme: (typeof localStorage !== 'undefined' && localStorage.getItem('berger-theme')) || 'dark' }), save_settings: () => null, save_overrides: () => null,
   system_info: () => ({ version: '0.1.0', total_memory_mb: 16384, data_dir: 'C:\\Users\\you\\AppData\\Roaming\\berger-launcher', os: 'windows' }),
   recommended_memory: () => 6144,
-  installed_records: () => [{ project_id: 'a', version_id: 'v1', title: 'Sodium', version_number: '0.6.1', file: 'sodium-fabric-0.6.1.jar', kind: 'mod' }, { project_id: 'l', version_id: 'v2', title: 'Lithium', version_number: '0.14.3', file: 'lithium-fabric-0.14.3.jar', kind: 'mod' }],
+  installed_icons: () => [{ project_id: 'a', version_id: 'v1', title: 'Sodium', version_number: '0.6.1', file: 'sodium-fabric-0.6.1.jar', kind: 'mod', icon: SKIN }, { project_id: 'l', version_id: 'v2', title: 'Lithium', version_number: '0.14.3', file: 'lithium-fabric-0.14.3.jar', kind: 'mod' }],
   list_accounts: () => [{ id: 'u1', name: 'Turner', active: true, needs_signin: false }], check_accounts: () => null,
   sign_in_start: () => ({ user_code: 'AB12CD34', device_code: 'dc', verification_uri: 'https://www.microsoft.com/link', interval: 5, expires_in: 900 }),
   sign_in_poll: () => false, set_active_account: () => null, remove_account: () => null,

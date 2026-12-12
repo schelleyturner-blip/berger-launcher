@@ -12,6 +12,14 @@ pub struct Record {
     pub version_number: String,
     pub file: String,
     pub kind: Kind,
+    /// The project's picture on Modrinth. Only addresses on Modrinth's own image host are kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+}
+
+/// The icon address if it is on Modrinth's image host, so nothing else is ever fetched by the app window.
+pub fn icon_of(url: &Option<String>) -> Option<String> {
+    url.as_ref().filter(|u| u.starts_with("https://cdn.modrinth.com/") && !u.contains(['"', '\'', ' ', '(', ')', '\\'])).cloned()
 }
 
 pub fn load(inst_dir: &Path) -> Vec<Record> {
@@ -148,7 +156,8 @@ pub async fn install_project(mr: &Modrinth, http: &reqwest::Client, inst: &Insta
         download::fetch(http, &File { url: file.url.clone(), path, sha1: file.hashes.get("sha1").cloned(), size: None }).await?;
 
         have.insert(info.id.clone());
-        let rec = Record { project_id: info.id, version_id: ver.id.clone(), title: info.title, version_number: ver.version_number.clone(), file: name, kind };
+        let icon = icon_of(&info.icon_url);
+        let rec = Record { project_id: info.id, version_id: ver.id.clone(), title: info.title, version_number: ver.version_number.clone(), file: name, kind, icon };
         records.retain(|r| r.project_id != rec.project_id);
         records.push(rec.clone());
         save(inst_dir, &records)?;
@@ -194,8 +203,10 @@ pub async fn track_jars(mr: &Modrinth, dir: &Path, files: &[String]) -> Result<V
         if records.iter().any(|r| r.project_id == v.project_id) {
             continue;
         }
-        let title = mr.project(&v.project_id).await.map(|p| p.title).unwrap_or_else(|_| file.clone());
-        let rec = Record { project_id: v.project_id.clone(), version_id: v.id.clone(), title, version_number: v.version_number.clone(), file, kind: Kind::Mod };
+        let info = mr.project(&v.project_id).await.ok();
+        let title = info.as_ref().map(|p| p.title.clone()).unwrap_or_else(|| file.clone());
+        let icon = info.as_ref().and_then(|p| icon_of(&p.icon_url));
+        let rec = Record { project_id: v.project_id.clone(), version_id: v.id.clone(), title, version_number: v.version_number.clone(), file, kind: Kind::Mod, icon };
         records.push(rec.clone());
         added.push(rec);
     }
@@ -256,7 +267,7 @@ pub async fn install_fetched(mr: &Modrinth, http: &reqwest::Client, inst: &Insta
         }
     }
     records.retain(|r| r.project_id != info.id);
-    let rec = Record { project_id: info.id.clone(), version_id: ver.id.clone(), title: info.title.clone(), version_number: ver.version_number.clone(), file: name, kind };
+    let rec = Record { project_id: info.id.clone(), version_id: ver.id.clone(), title: info.title.clone(), version_number: ver.version_number.clone(), file: name, kind, icon: icon_of(&info.icon_url) };
     records.push(rec.clone());
     save(dir, &records)?;
 
@@ -272,6 +283,16 @@ pub async fn install_fetched(mr: &Modrinth, http: &reqwest::Client, inst: &Insta
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_modrinth_pictures_are_kept() {
+        let ok = Some("https://cdn.modrinth.com/data/AANobbMI/icon.png".to_owned());
+        assert_eq!(super::icon_of(&ok), ok);
+        assert_eq!(super::icon_of(&Some("http://cdn.modrinth.com/x.png".into())), None);
+        assert_eq!(super::icon_of(&Some("https://evil.example/x.png".into())), None);
+        assert_eq!(super::icon_of(&Some("https://cdn.modrinth.com/a.png\")b".into())), None);
+        assert_eq!(super::icon_of(&None), None);
+    }
+
     use super::*;
 
     fn ver(id: &str, kind: &str, deps: &[(&str, &str)]) -> Version {
@@ -313,7 +334,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("berger-rec-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("mods")).unwrap();
-        let rec = |id: &str, file: &str| Record { project_id: id.into(), version_id: "v".into(), title: id.into(), version_number: "1".into(), file: file.into(), kind: Kind::Mod };
+        let rec = |id: &str, file: &str| Record { project_id: id.into(), version_id: "v".into(), title: id.into(), version_number: "1".into(), file: file.into(), kind: Kind::Mod, icon: None };
         save(&dir, &[rec("a", "a.jar"), rec("b", "b.jar"), rec("c", "c.jar")]).unwrap();
         fs::write(dir.join("mods/a.jar"), b"x").unwrap();
         fs::write(dir.join("mods/b.jar.disabled"), b"x").unwrap(); // turned off still counts

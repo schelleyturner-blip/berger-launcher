@@ -122,7 +122,7 @@ mod tests {
     }
 
     fn rec(id: &str, file: &str) -> Record {
-        Record { project_id: id.into(), version_id: format!("v-{id}"), title: id.to_uppercase(), version_number: "1".into(), file: file.into(), kind: Kind::Mod }
+        Record { project_id: id.into(), version_id: format!("v-{id}"), title: id.to_uppercase(), version_number: "1".into(), file: file.into(), kind: Kind::Mod, icon: None }
     }
 
     fn ver(loaders: &[&str], games: &[&str], deps: &[(&str, &str)]) -> Version {

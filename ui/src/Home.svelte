@@ -3,6 +3,7 @@
   import { installs, games, say, play, notes, shell, packStatus, setBar } from './store.svelte.js'
   import Cover from './Cover.svelte'
   import FromCode from './FromCode.svelte'
+  import PackIcon from './PackIcon.svelte'
   let { onopen, onupgrade, onaccount } = $props()
 
   let packs = $state([])
@@ -174,7 +175,7 @@
       <div class="strip">
         {#each recent as p (p.id)}
           <button class="jump" onclick={() => onopen(p)}>
-            <span class="sdot {packStatus(p) === 'idle' ? '' : packStatus(p)}"></span>
+            <PackIcon pack={p} size={22} status={packStatus(p) === 'idle' ? '' : packStatus(p)} />
             <span class="jn">{p.name}</span>
             <span class="meta tnum">{loaderLabel[p.loader] ?? p.loader} {p.mc_version} · {fmtTime(p.playtime_secs ?? 0)}</span>
           </button>
@@ -246,7 +247,7 @@
         {@const ready = p.ready || e?.state === 'done'}
         {@const st = packStatus(p)}
         <div class="tr" role="row">
-          <span class="sdot {st === 'idle' ? '' : st}" title={st === 'ok' ? 'Healthy' : st === 'warn' ? 'Update available' : st === 'bad' ? 'Needs attention' : 'Not launched yet'}></span>
+          <span title={st === 'ok' ? 'Healthy' : st === 'warn' ? 'Update available' : st === 'bad' ? 'Needs attention' : 'Not launched yet'}><PackIcon pack={p} size={22} status={st === 'idle' ? '' : st} /></span>
           <button class="title" onclick={() => onopen(p)}>{p.name}</button>
           <span class="meta tnum">{loaderLabel[p.loader] ?? p.loader} {p.mc_version}</span>
           <span class="r tnum">{shell.counts[p.id] ?? 0}</span>
@@ -292,7 +293,7 @@
   .jump:hover{border-color:var(--line-strong)}
   .jn{font-weight:500}
   .table{overflow:hidden}
-  .trh,.tr{display:grid;grid-template-columns:16px minmax(0,2fr) minmax(0,1.2fr) 56px minmax(0,1fr) 88px 96px;gap:12px;align-items:center;padding:0 16px}
+  .trh,.tr{display:grid;grid-template-columns:24px minmax(0,2fr) minmax(0,1.2fr) 56px minmax(0,1fr) 88px 96px;gap:12px;align-items:center;padding:0 16px}
   .trh{height:32px;border-bottom:1px solid var(--line)}
   .tr{height:44px;border-bottom:1px solid var(--line-faint)}
   .tr:last-child{border-bottom:0}

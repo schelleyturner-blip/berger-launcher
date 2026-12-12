@@ -1,10 +1,9 @@
 <script>
-  import { call, onDrop, loaderLabel, kinds, fmtSize, fmtTime } from './lib.js'
+  import { call, onDrop, loaderLabel, kinds, fmtSize, fmtTime, trustMeta, trustText } from './lib.js'
   import { installs, games, say, play, ui, setBar, activeAccount } from './store.svelte.js'
   import Cover from './Cover.svelte'
   import PackEdit from './PackEdit.svelte'
   import Toggle from './Toggle.svelte'
-  import TrustDot from './TrustDot.svelte'
   import Audit from './Audit.svelte'
   import FrameCost from './FrameCost.svelte'
   import Memory from './Memory.svelte'
@@ -16,6 +15,7 @@
   import Servers from './Servers.svelte'
   import Health from './Health.svelte'
   import ShareDialog from './ShareDialog.svelte'
+  import Icon from './Icon.svelte'
 
   let { pack, onbrowse, onupgrade, onaccount, onopen, onrefresh } = $props()
   let shareOpen = $state(false)
@@ -82,7 +82,7 @@
     if (!content.includes(tab)) return
     try {
       items = await call('list_content', { id: pack.id, kind: tab })
-      records = (await call('installed_records', { id: pack.id })) ?? []
+      records = (await call('installed_icons', { id: pack.id })) ?? []
     } catch (e) { say(String(e), true) }
     // The audit follows the mods folder. It never blocks the list from showing.
     if (tab === 'mod') audit()
@@ -250,7 +250,7 @@
   {/if}
 
   {#if auditOpen}
-    <Audit {pack} {report} busy={auditBusy} focus={auditFocus} onrun={audit} onclose={() => (auditOpen = false)} onchanged={load} />
+    <Audit {pack} {report} icons={Object.fromEntries(records.map((r) => [r.file, r.icon]))} busy={auditBusy} focus={auditFocus} onrun={audit} onclose={() => (auditOpen = false)} onchanged={load} />
   {/if}
 
   {#if frameOpen}
@@ -274,7 +274,13 @@
           {@const r = known[it.name.replace(/\.disabled$/, '')]}
           {@const up = r && updates.find((u) => u.project_id === r.project_id)}
           <div class="card item" class:off={!it.enabled}>
-            {#if tab === 'mod'}<span class="dotslot">{#if trust[it.name]}<TrustDot entry={trust[it.name]} onclick={() => openAudit({ name: it.name })} />{/if}</span>{/if}
+            {#if tab !== 'world'}
+              {#if tab === 'mod' && trust[it.name]}
+                <button class="ico" class:review={trust[it.name].trust === 'flagged'} title="{trustMeta[trust[it.name].trust].label}. {trustText(trust[it.name], true)}" aria-label="{trustMeta[trust[it.name].trust].label}: {it.name}. Open details" onclick={() => openAudit({ name: it.name })}><Icon src={r?.icon} name={r?.title ?? it.name} size={28} /></button>
+              {:else}
+                <span class="ico"><Icon src={r?.icon} name={r?.title ?? it.name} size={28} /></span>
+              {/if}
+            {/if}
             <div style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
               {#if r}<b>{r.title}</b> <span class="muted">{r.version_number}</span>{:else}{it.name.replace(/\.disabled$/, '')}{/if}
               {#if up}<span class="chip accent" style="margin-left:8px">{up.to} available</span>{/if}
@@ -376,7 +382,9 @@
   .drop{border:1px dashed var(--line2);border-radius:6px;padding:36px;text-align:center;display:flex;flex-direction:column;gap:10px;align-items:center}
   .item{display:flex;align-items:center;gap:14px;padding:10px 14px}
   .item.off{opacity:.55}
-  .dotslot{width:20px;height:20px;flex-shrink:0;margin-right:-6px}
+  .ico{display:block;width:28px;height:28px;flex-shrink:0;padding:0;border:0;background:none;border-radius:6px}
+  button.ico{cursor:pointer}
+  .ico.review{box-shadow:0 0 0 2px var(--bad)}
   .notice:has(button){align-items:center}
   .ndot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--bad);margin-right:10px}
   .btn.bad{border-color:var(--bad);color:var(--bad)}

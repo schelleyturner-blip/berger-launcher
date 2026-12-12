@@ -394,7 +394,7 @@ impl Ctx<'_> {
         }
 
         // So update checks, the Mods tab and Audit know where each file came from.
-        let records: Vec<Record> = self.m.lock().unwrap().downloads.iter().map(|d| Record { project_id: d.project_id.clone(), version_id: d.version_id.clone(), title: d.title.clone(), version_number: d.version_number.clone(), file: d.file.trim_end_matches(".disabled").to_owned(), kind: Kind::Mod }).collect();
+        let records: Vec<Record> = self.m.lock().unwrap().downloads.iter().map(|d| Record { project_id: d.project_id.clone(), version_id: d.version_id.clone(), title: d.title.clone(), version_number: d.version_number.clone(), file: d.file.trim_end_matches(".disabled").to_owned(), kind: Kind::Mod, icon: None }).collect();
         install::save(&dir, &records)?;
         Ok(format!("{total} mods downloaded and checked."))
     }

@@ -158,6 +158,11 @@ fn installed_records(core: Shared, id: String) -> Res<Vec<Record>> {
 }
 
 #[tauri::command]
+async fn installed_icons(core: Shared<'_>, id: String) -> Res<Vec<Record>> {
+    core.records_with_icons(&id).await.map_err(s)
+}
+
+#[tauri::command]
 fn list_content(core: Shared, id: String, kind: Kind) -> Res<Vec<Item>> {
     core.list_content(&id, kind).map_err(s)
 }
@@ -1003,6 +1008,7 @@ fn main() {
             speed_pack,
             check_mrpack,
             import_mrpack,
+            installed_icons,
             share_export,
             share_preview,
             share_install,

@@ -2,7 +2,7 @@
 const inTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
 
 const defaults = {
-  accent: 'graphite', theme: 'dark', ping_servers: true, memory_mb: 4096, jvm_preset: 'default', jvm_args: '', java_path: null, max_downloads: 8,
+  accent: 'cream', theme: 'dark', ping_servers: true, memory_mb: 4096, jvm_preset: 'default', jvm_args: '', java_path: null, max_downloads: 8,
   width: 1280, height: 720, fullscreen: false, after_launch: 'keep', show_console: false,
   pre_launch: '', wrapper: '', post_exit: '', env: '', check_updates: true,
   client_id: '', show_snapshots: false, hide_curseforge: false, crash_reports: false, max_backups: 10, notify_mods: true,
@@ -193,7 +193,7 @@ const mock = {
   export_mrpack: () => 'C:\\Users\\you\\AppData\\Roaming\\berger-launcher\\profiles\\survival\\exports\\survival.mrpack',
   hardware_scan: () => ({ cpu: 'AMD Ryzen 7 9850X3D', cores: 16, ram_mb: 32768, os: 'Windows 11' }),
   hardware_tiers: ({ ramMb }) => [{ name: 'Smooth', memory_mb: 4096, render_distance: 12, about: 'Vanilla or light mods plus performance mods. Up to about 30 mods.', fits: true }, { name: 'Balanced', memory_mb: 6144, render_distance: 16, about: 'A normal modded game with some shaders. Up to about 100 mods.', fits: ramMb >= 8192 }, { name: 'Heavy', memory_mb: 10240, render_distance: 12, about: 'Big modpacks with 200 or more mods. Shaders will cost frames.', fits: ramMb >= 16384 }],
-  list_screenshots: () => Array.from({ length: 6 }, (_, i) => ({ pack: 'survival', name: `2026-12-0${i + 1}_21.${10 + i}.png`, modified: 1765000000 - i * 86400, size: 1800000 })),
+  list_screenshots: () => [0, 1, 2, 5, 9, 16, 24, 40, 70, 120, 200, 330, 420, 500].map((d, i) => ({ pack: i % 3 ? 'survival' : 'create', name: `shot_${i}.png`, modified: 1765000000 - d * 86400, size: 1800000 })),
   screenshot_data: () => 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#1d2b3a"/><rect y="120" width="320" height="60" fill="#3b5d2e"/><circle cx="250" cy="40" r="18" fill="#fde047"/></svg>'),
   delete_screenshot: () => null,
   scan_launchers: () => [{ source: 'Prism / MultiMC', name: 'Create Adventures', path: 'C:\\Users\\you\\AppData\\Roaming\\PrismLauncher\\instances\\Create Adventures', mc_version: '1.20.1', loader: 'forge', mods: 64 }, { source: 'CurseForge app', name: 'All the Mods 9', path: 'C:\\Users\\you\\curseforge\\minecraft\\Instances\\All the Mods 9', mc_version: '1.20.1', loader: 'forge', mods: 412 }],
@@ -208,6 +208,11 @@ const mock = {
   scan_updates: () => [{ id: 'survival', name: 'Survival+', updates: [{ project_id: 'a', title: 'Sodium', from: '0.6.1', to: '0.6.2', version_id: 'v9', version_type: 'release' }, { project_id: 'l', title: 'Lithium', from: '0.14.3', to: '0.14.4', version_id: 'v8', version_type: 'release' }] }],
   app_update: () => ({ version: '0.2.0', url: 'https://github.com/schelleyturner-blip/berger-launcher/releases/tag/v0.2.0' }),
   skin_file_data: () => SKIN,
+  saved_skins: () => [{ id: 'a1', name: 'Red hoodie', variant: 'classic' }, { id: 'a2', name: 'Night shift', variant: 'slim' }],
+  save_skin: () => ({ id: 'a3', name: 'New skin', variant: 'classic' }),
+  rename_saved_skin: () => null, delete_saved_skin: () => null, wear_saved_skin: () => null,
+  saved_skin_data: () => SKIN,
+  pick_skin_file: () => 'C:\\Users\\you\\Downloads\\skin.png',
   tick_latest: () => (typeof window !== 'undefined' && window.__fc === 'empty' ? null : fcTick()),
   tick_import_file: ({ thread }) => fcTick(thread),
   tick_import_link: ({ thread }) => fcTick(thread),
@@ -377,11 +382,18 @@ export async function onDrop(cb) {
 
 // Twelve muted accents. Chroma and hue are fixed; lightness comes from the theme (see tokens.css).
 export const accents = [
+  ['cream', 'Cream', 0.045, 85, '#6B5538', '#F2E6CF'], ['bun', 'Bun gold', 0.14, 75, '#A8690F', '#E8A33D'], ['ketchup', 'Ketchup', 0.16, 30, '#B03A24', '#E0503A'], ['lettuce', 'Lettuce', 0.14, 135, '#3B7A1F', '#6FAE3B'], ['sky', 'Sky', 0.1, 235, '#2B5FB0', '#7DB6E8'],
   ['graphite', 'Graphite', 0.012, 260], ['cobalt', 'Cobalt', 0.15, 258], ['slate', 'Slate Blue', 0.07, 262], ['forest', 'Forest', 0.1, 152],
   ['sage', 'Sage', 0.05, 140], ['ochre', 'Ochre', 0.11, 82], ['terracotta', 'Terracotta', 0.12, 42], ['clay', 'Clay', 0.07, 58],
   ['plum', 'Plum', 0.1, 330], ['crimson', 'Crimson', 0.16, 20], ['teal', 'Teal', 0.09, 192], ['sand', 'Sand', 0.04, 88]
 ]
 
+// The color a swatch shows for a preset, in whichever theme is on.
+export function swatch(k) {
+  const p = accents.find((a) => a[0] === k)
+  if (!p) return 'transparent'
+  return p[4] ? `light-dark(${p[4]},${p[5]})` : `oklch(var(--acc-l) ${p[2]} ${p[3]})`
+}
 // A preset name sets hue and chroma. A "#rrggbb" color is used as it is in both themes.
 export function applyAccent(c) {
   const st = document.documentElement.style
@@ -390,6 +402,8 @@ export function applyAccent(c) {
     st.removeProperty('--accent')
     st.setProperty('--accent-c', p[2])
     st.setProperty('--accent-h', p[3])
+    // The brand accents carry a hand-picked color for each theme.
+    if (p[4]) st.setProperty('--accent', `light-dark(${p[4]},${p[5]})`)
   } else if (/^#[0-9a-f]{3,8}$/i.test(c ?? '')) st.setProperty('--accent', c)
 }
 
@@ -420,13 +434,15 @@ export const colorGroups = [
     ['text-3', 'Faint text', 'Placeholders and disabled', { light: '#737069', dark: '#75726B' }]
   ] },
   { title: 'Buttons', items: [
-    ['btn-primary-bg', 'Main button', 'The filled buttons, like Play', { light: '#181817', dark: '#EAE8E3' }],
-    ['btn-primary-fg', 'Main button text', 'Text on the filled buttons', { light: '#F4F2ED', dark: '#181817' }]
+    ['btn-primary-bg', 'Main button', 'The filled buttons', { light: '#181817', dark: '#F2E6CF' }],
+    ['btn-primary-fg', 'Main button text', 'Text on the filled buttons', { light: '#F4F2ED', dark: '#2B1D14' }],
+    ['play-bg', 'Play button', 'Always its own color, so it stands out', { light: '#F2E6CF', dark: '#F2E6CF' }],
+    ['play-fg', 'Play button text', 'Text on the Play button', { light: '#2B1D14', dark: '#2B1D14' }]
   ] },
   { title: 'Status', items: [
-    ['ok', 'Good', 'Ready, verified, done', { light: '#1F7A4C', dark: '#3ECF8E' }],
-    ['warn', 'Warning', 'Needs a look', { light: '#9A6715', dark: '#E0B062' }],
-    ['bad', 'Problem', 'Errors and flagged files', { light: '#B83B32', dark: '#E0685F' }],
+    ['ok', 'Good', 'Ready, verified, done', { light: '#3B7A1F', dark: '#6FAE3B' }],
+    ['warn', 'Warning', 'Needs a look', { light: '#9A6210', dark: '#E8A33D' }],
+    ['bad', 'Problem', 'Errors and flagged files', { light: '#B83B26', dark: '#E0503A' }],
     ['info', 'Info', 'Known files and notes', { light: '#2563EB', dark: '#5B9BF8' }]
   ] }
 ]
@@ -482,3 +498,24 @@ export function trustText(e, tip = false) {
 
 export const kinds = [['mod', 'Mods'], ['resourcepack', 'Resource packs'], ['shaderpack', 'Shaders'], ['world', 'Worlds']]
 export const fmtSize = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + ' MB' : n >= 1e3 ? Math.round(n / 1e3) + ' KB' : n ? n + ' B' : '')
+
+// The Berger burger badge cape. Capes are 64 by 32 pictures: the outside face is the 10 by 16 patch at (1, 1).
+// It is drawn here, never uploaded. Mojang decides which capes other players see.
+export const badgeColors = ['#2A2620', '#F2E6CF', '#C93F27', '#3F7D1D', '#2B3A67']
+const BURGER = ['..bbbb..', '.bkbbkb.', 'bbbbbbbb', 'llllllll', 'yyyyyyyy', 'qqqqqqqq', 'qqqqqqqq', '.rrrrrr.', 'bbbbbbbb', '.bbbbbb.']
+const BURGER_COLORS = { b: '#d9923a', k: '#f6d79a', l: '#6fae3b', y: '#f5c542', r: '#d9482e', q: '#6b3a1e' }
+export function badgeCape(bg = badgeColors[0]) {
+  if (typeof document === 'undefined') return ''
+  const c = document.createElement('canvas')
+  c.width = 64
+  c.height = 32
+  const x = c.getContext('2d')
+  x.fillStyle = bg
+  x.fillRect(0, 0, 64, 32)
+  BURGER.forEach((row, j) => [...row].forEach((ch, i) => {
+    if (!BURGER_COLORS[ch]) return
+    x.fillStyle = BURGER_COLORS[ch]
+    x.fillRect(2 + i, 4 + j, 1, 1) // centered on the 10 by 16 patch that starts at (1, 1)
+  }))
+  return c.toDataURL('image/png')
+}

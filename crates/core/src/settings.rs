@@ -87,7 +87,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            accent: "graphite".into(),
+            accent: "cream".into(),
             theme: "dark".into(),
             ping_servers: true,
             memory_mb: 4096,
@@ -194,9 +194,9 @@ pub struct Store {
 impl Store {
     pub fn open(path: PathBuf) -> Self {
         let mut cur: Settings = fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-        // The teal that older versions used as the default is now the Graphite preset.
-        if cur.accent == "#5eead4" {
-            cur.accent = "graphite".into();
+        // The teal and the Graphite that older versions used as the default are now the Cream preset.
+        if cur.accent == "#5eead4" || cur.accent == "graphite" {
+            cur.accent = "cream".into();
         }
         Self { path, cur: Mutex::new(cur) }
     }
@@ -284,13 +284,15 @@ mod tests {
     }
 
     #[test]
-    fn old_default_accent_becomes_graphite() {
+    fn old_default_accents_become_cream() {
         let dir = std::env::temp_dir().join(format!("berger-set2-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let path = dir.join("settings.json");
         fs::write(&path, r##"{"accent":"#5eead4"}"##).unwrap();
-        assert_eq!(Store::open(path.clone()).get().accent, "graphite");
+        assert_eq!(Store::open(path.clone()).get().accent, "cream");
+        fs::write(&path, r##"{"accent":"graphite"}"##).unwrap();
+        assert_eq!(Store::open(path.clone()).get().accent, "cream");
         fs::write(&path, r##"{"accent":"#f87171"}"##).unwrap();
         assert_eq!(Store::open(path).get().accent, "#f87171");
         let _ = fs::remove_dir_all(dir);

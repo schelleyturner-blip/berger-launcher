@@ -30,6 +30,7 @@ pub mod play;
 pub mod quickplay;
 pub mod screens;
 pub mod settings;
+pub mod skinlib;
 pub mod server;
 pub mod share;
 pub mod upgrade;
@@ -417,6 +418,32 @@ impl Core {
         let variant = if variant == "slim" { "slim" } else { "classic" };
         let bytes = std::fs::read(path).map_err(|_| Error::Other("Could not read that file.".into()))?;
         auth::upload_skin(&self.http, &self.fresh_account(account).await?.mc_token, bytes, variant).await
+    }
+
+    // ---- Skins kept in Berger ----
+
+    fn skin_dir(&self) -> std::path::PathBuf {
+        self.dirs.root.join("skins")
+    }
+    pub fn saved_skins(&self) -> Vec<skinlib::Saved> {
+        skinlib::list(&self.skin_dir())
+    }
+    pub fn save_skin(&self, from: &Path, name: &str, variant: &str) -> Result<skinlib::Saved> {
+        skinlib::add(&self.skin_dir(), from, name, variant)
+    }
+    pub fn rename_saved_skin(&self, id: &str, name: &str) -> Result<()> {
+        skinlib::rename(&self.skin_dir(), id, name)
+    }
+    pub fn delete_saved_skin(&self, id: &str) -> Result<()> {
+        skinlib::remove(&self.skin_dir(), id)
+    }
+    pub fn saved_skin_data(&self, id: &str) -> Result<String> {
+        skinlib::data(&self.skin_dir(), id)
+    }
+    /// Puts a kept skin on the account, the same way a dropped file would be.
+    pub async fn wear_saved_skin(&self, account: Option<&str>, id: &str) -> Result<()> {
+        let s = self.saved_skins().into_iter().find(|s| s.id == id).ok_or_else(|| Error::Other("That skin is not in your list.".into()))?;
+        self.upload_skin(account, &skinlib::file(&self.skin_dir(), id)?, &s.variant).await
     }
 
     pub async fn set_cape(&self, account: Option<&str>, cape: Option<&str>) -> Result<()> {

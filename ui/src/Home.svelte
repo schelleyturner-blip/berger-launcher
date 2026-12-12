@@ -5,7 +5,7 @@
   import Cover from './Cover.svelte'
   import FromCode from './FromCode.svelte'
   import PackIcon from './PackIcon.svelte'
-  import BurgerEater from './BurgerEater.svelte'
+  import Mascot from './Mascot.svelte'
   let { onopen, onupgrade, onaccount } = $props()
 
   let packs = $state([])
@@ -41,6 +41,17 @@
   const recent = $derived([...packs].filter((p) => p.last_played).sort((a, b) => b.last_played - a.last_played).slice(0, 3))
   const tags = $derived([...new Set(packs.flatMap((p) => p.tags ?? []))].sort())
   const updating = $derived(new Set(notes.items.filter((n) => n.kind === 'mods').map((n) => n.pack)))
+  // The mascot next to the title says how things stand: a face and one short line.
+  const mood = $derived.by(() => {
+    const running = Object.keys(games.running).length
+    const broken = packs.filter((p) => packStatus(p) === 'bad').length
+    const n = notes.items.length
+    if (broken) return { face: 'worried', line: broken === 1 ? 'One pack needs a look' : `${broken} packs need a look` }
+    if (running) return { face: 'cool', line: running === 1 ? 'Minecraft is running' : `${running} games are running` }
+    if (n) return { face: 'excited', line: n === 1 ? '1 update ready' : `${n} updates ready` }
+    if (!packs.length) return { face: 'happy', line: 'Make your first pack to get started' }
+    return { face: 'happy', line: 'Everything is up to date' }
+  })
   const shown = $derived(packs.filter((p) => (!filter || (p.tags ?? []).includes(filter)) && (!onlyUpdates || updating.has(p.id)) && p.name.toLowerCase().includes(search.trim().toLowerCase())))
   const filtering = $derived(!!(filter || onlyUpdates || search.trim()))
 
@@ -131,7 +142,10 @@
 
 <section class="page">
   <div class="titlebar">
-    <h1>Home</h1>
+    <div class="hello">
+      <Mascot face={mood.face} size={52} label="The Berger mascot" />
+      <div><h1>Home</h1><div class="muted hline" role="status">{mood.line}</div></div>
+    </div>
     <div class="seg2" role="group" aria-label="Layout">
       <button class:on={view === 'grid'} aria-pressed={view === 'grid'} onclick={() => setView('grid')}>Grid</button>
       <button class:on={view === 'table'} aria-pressed={view === 'table'} onclick={() => setView('table')}>Table</button>
@@ -236,7 +250,7 @@
     {:else if e?.state === 'error'}
       <button class="btn lg play" onclick={() => call('install_game', { id: p.id })}>Retry</button>
     {:else if ready}
-      <button class="btn primary lg play" onclick={() => play(p, onaccount)}>
+      <button class="btn primary go lg play" onclick={() => play(p, onaccount)}>
         <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l13 8-13 8z" /></svg>Play
       </button>
     {:else if e?.state === 'running'}
@@ -264,7 +278,7 @@
             <div class="meta tnum">{shell.counts[p.id] ?? 0} mods · {loaderLabel[p.loader] ?? p.loader} {p.mc_version}</div>
             {#if e?.state === 'running'}
               <div class="meta tnum" style="display:flex;justify-content:space-between"><span>Downloading: {e.stage}</span><span>{e.done}/{e.total}</span></div>
-              <div class="eatsm"><BurgerEater progress={pct(e) / 100} scale={1.5} label="A pixel guy eating a burger as the game downloads" /><div class="bar"><i style="width:{pct(e)}%"></i></div></div>
+              <div class="eatsm"><Mascot face="happy" size={34} label="The Berger mascot while the game downloads" /><div class="bar"><i style="width:{pct(e)}%"></i></div></div>
             {:else if e?.state === 'error'}<div class="err" style="font-size:12px">Download failed</div>
             {:else if updating.has(p.id)}<div class="meta" style="display:flex;align-items:center;gap:8px"><span class="sdot warn"></span>Updates waiting</div>
             {:else if !ready}<div class="meta">Needs download</div>
@@ -299,6 +313,8 @@
 {#if over}<div class="overlay"><div><b>Drop a .mrpack or an instance folder to import it</b></div></div>{/if}
 
 <style>
+  .hello{display:flex;align-items:center;gap:12px}
+  .hline{font-size:12px;line-height:16px}
   .titlebar{display:flex;justify-content:space-between;align-items:center}
   .seg2{display:flex;border:1px solid var(--line-strong);border-radius:var(--r-ctl);overflow:hidden}
   .seg2 button{height:26px;padding:0 12px;background:none;border:0;color:var(--text-2)}

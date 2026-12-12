@@ -1,6 +1,6 @@
 <script>
   import { call, listen, fmtBytes } from './lib.js'
-  import BurgerEater from './BurgerEater.svelte'
+  import Mascot from './Mascot.svelte'
   // The window for updating Berger itself: it checks, shows what is new, downloads with a progress bar, then installs.
   // Nothing can be closed by accident while the download or install is running.
   let { onclose } = $props()
@@ -78,22 +78,26 @@
 
     <div class="body" aria-live="polite">
       {#if phase === 'checking'}
+        <div class="eat"><Mascot face="thinking" size={104} /></div>
         <div class="muted" role="status">Looking for a newer version…</div>
       {:else if phase === 'none'}
+        <div class="eat"><Mascot face="cool" size={104} /></div>
         <div>You have Berger {current}, which is the newest version.</div>
       {:else if phase === 'notset'}
         <div>This copy of Berger was built without the key that checks updates. Download the newest installer from GitHub instead.</div>
       {:else if phase === 'available'}
+        <div class="eat"><Mascot face="excited" size={104} /></div>
         <div class="tnum">You have {current}. Your packs, worlds and settings are not touched by an update.</div>
         {#if info.notes}<div class="notes mono" tabindex="0" aria-label="What is new">{info.notes}</div>{/if}
       {:else if phase === 'downloading'}
-        <div class="eat"><BurgerEater progress={pct / 100} scale={4} label="A pixel guy eating a burger as the update downloads" /></div>
+        <div class="eat"><Mascot face="happy" size={120} label="The Berger mascot while the update downloads" /></div>
         <div class="bar" role="progressbar" aria-label="Download progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow={total ? pct : undefined}><i style="width:{pct}%"></i></div>
         <div class="muted tnum">{total ? `${fmtBytes(done)} of ${fmtBytes(total)} (${pct}%)` : fmtBytes(done)}</div>
       {:else if phase === 'installing'}
-        <div class="eat"><BurgerEater done scale={4} label="The pixel guy finishes the burger" /></div>
+        <div class="eat"><Mascot face="party" size={120} label="The Berger mascot while the update installs" /></div>
         <div class="muted" role="status">Berger will close and open again by itself. This takes a few seconds.</div>
       {:else}
+        <div class="eat"><Mascot face="sad" size={96} /></div>
         <div class="err" role="alert">{err}</div>
         <div class="muted">Nothing was changed. You can try again, or download the installer from GitHub.</div>
       {/if}

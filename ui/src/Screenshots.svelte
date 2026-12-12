@@ -7,6 +7,40 @@
   let big = $state(null)
   let armed = $state('')
 
+  // How the list is grouped: week, month or year. The choice is remembered.
+  let by = $state('month')
+  try { const v = localStorage.getItem('berger-shots-by'); if (v === 'week' || v === 'month' || v === 'year') by = v } catch {}
+  function pickBy(v) {
+    by = v
+    try { localStorage.setItem('berger-shots-by', v) } catch {}
+  }
+  let shut = $state({}) // groups the person has folded away
+
+  // Weeks start on Monday, in the person's own time zone.
+  function monday(d) {
+    const m = new Date(d.getFullYear(), d.getMonth(), d.getDate())
+    m.setDate(m.getDate() - ((m.getDay() + 6) % 7))
+    return m
+  }
+  function groupOf(s) {
+    const d = new Date(s.modified * 1000)
+    if (by === 'year') return { key: 'y' + d.getFullYear(), label: String(d.getFullYear()) }
+    if (by === 'month') return { key: 'm' + d.getFullYear() + '-' + d.getMonth(), label: d.toLocaleDateString(undefined, { month: 'long', year: 'numeric' }) }
+    const m = monday(d)
+    return { key: 'w' + m.getTime(), label: 'Week of ' + m.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) }
+  }
+  // The list arrives newest first, so each group is already in order.
+  const groups = $derived.by(() => {
+    const out = []
+    for (const s of shots) {
+      const g = groupOf(s)
+      const last = out[out.length - 1]
+      if (last && last.key === g.key) last.items.push(s)
+      else out.push({ ...g, items: [s] })
+    }
+    return out
+  })
+
   async function load() {
     shots = (await call('list_screenshots', { id: null }).catch(() => [])) ?? []
   }
@@ -31,18 +65,38 @@
 </script>
 
 <section class="page">
-  <h1>Screenshots</h1>
+  <div class="head">
+    <h1>Screenshots</h1>
+    {#if shots.length}
+      <div class="seg" role="group" aria-label="Group screenshots by">
+        {#each [['week', 'Week'], ['month', 'Month'], ['year', 'Year']] as [k, t]}
+          <button class="btn" class:on={by === k} aria-pressed={by === k} onclick={() => pickBy(k)}>{t}</button>
+        {/each}
+      </div>
+    {/if}
+  </div>
   {#if shots.length === 0}
     <div class="card empty">No screenshots yet. Press F2 in the game and they show up here.</div>
   {:else}
-    <div class="grid">
-      {#each shots as s (s.pack + s.name)}
-        <button class="shot" use:lazy={s} onclick={() => (big = s)} aria-label="Open {s.name}">
-          {#if urls[s.pack + '/' + s.name]}<img src={urls[s.pack + '/' + s.name]} alt={s.name} />{:else}<div class="ph"></div>{/if}
-          <span class="muted cap">{s.pack} · {fmtDate(s.modified)}</span>
+    {#each groups as g (g.key)}
+      <div class="grp">
+        <button class="gh" aria-expanded={!shut[g.key]} onclick={() => (shut[g.key] = !shut[g.key])}>
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="transform:rotate({shut[g.key] ? -90 : 0}deg)"><path d="M6 9l6 6 6-6" /></svg>
+          <span class="gt">{g.label}</span>
+          <span class="muted tnum">{g.items.length}</span>
         </button>
-      {/each}
-    </div>
+        {#if !shut[g.key]}
+          <div class="grid">
+            {#each g.items as s (s.pack + s.name)}
+              <button class="shot" use:lazy={s} onclick={() => (big = s)} aria-label="Open {s.name}">
+                {#if urls[s.pack + '/' + s.name]}<img src={urls[s.pack + '/' + s.name]} alt={s.name} />{:else}<div class="ph"></div>{/if}
+                <span class="muted cap">{s.pack} · {fmtDate(s.modified)}</span>
+              </button>
+            {/each}
+          </div>
+        {/if}
+      </div>
+    {/each}
   {/if}
 </section>
 
@@ -57,6 +111,15 @@
 {/if}
 
 <style>
+  .head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+  .seg{display:flex}
+  .seg .btn{border-radius:0;margin-left:-1px}
+  .seg .btn:first-child{border-radius:var(--r-ctl) 0 0 var(--r-ctl);margin-left:0}
+  .seg .btn:last-child{border-radius:0 var(--r-ctl) var(--r-ctl) 0}
+  .grp{display:flex;flex-direction:column;gap:10px}
+  .gh{display:flex;align-items:center;gap:8px;background:none;border:0;padding:4px 0;border-bottom:1px solid var(--line);text-align:left;width:100%}
+  .gh svg{transition:transform var(--t-hover) var(--ease);color:var(--text-2)}
+  .gt{font-weight:500}
   .empty{padding:28px;text-align:center;color:var(--mute)}
   .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
   .shot{background:none;border:0;padding:0;text-align:left;display:flex;flex-direction:column;gap:6px}

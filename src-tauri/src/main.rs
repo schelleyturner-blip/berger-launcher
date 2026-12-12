@@ -597,6 +597,42 @@ async fn upload_skin(core: Shared<'_>, account: Option<String>, path: PathBuf, v
 }
 
 #[tauri::command]
+fn saved_skins(core: Shared) -> Vec<berger_core::skinlib::Saved> {
+    core.saved_skins()
+}
+
+#[tauri::command]
+fn save_skin(core: Shared, path: PathBuf, name: String, variant: String) -> Res<berger_core::skinlib::Saved> {
+    core.save_skin(&path, &name, &variant).map_err(s)
+}
+
+#[tauri::command]
+fn rename_saved_skin(core: Shared, id: String, name: String) -> Res<()> {
+    core.rename_saved_skin(&id, &name).map_err(s)
+}
+
+#[tauri::command]
+fn delete_saved_skin(core: Shared, id: String) -> Res<()> {
+    core.delete_saved_skin(&id).map_err(s)
+}
+
+#[tauri::command]
+fn saved_skin_data(core: Shared, id: String) -> Res<String> {
+    core.saved_skin_data(&id).map_err(s)
+}
+
+#[tauri::command]
+async fn wear_saved_skin(core: Shared<'_>, account: Option<String>, id: String) -> Res<()> {
+    core.wear_saved_skin(account.as_deref(), &id).await.map_err(s)
+}
+
+/// A native file picker for a skin PNG.
+#[tauri::command]
+async fn pick_skin_file() -> Option<PathBuf> {
+    tauri::async_runtime::spawn_blocking(|| rfd::FileDialog::new().set_title("Choose a skin").add_filter("Skin picture", &["png"]).pick_file()).await.ok().flatten()
+}
+
+#[tauri::command]
 async fn set_cape(core: Shared<'_>, account: Option<String>, cape: Option<String>) -> Res<()> {
     core.set_cape(account.as_deref(), cape.as_deref()).await.map_err(s)
 }
@@ -987,6 +1023,13 @@ fn main() {
             scan_updates,
             app_update,
             skin_file_data,
+            saved_skins,
+            save_skin,
+            rename_saved_skin,
+            delete_saved_skin,
+            saved_skin_data,
+            wear_saved_skin,
+            pick_skin_file,
             open_url,
             list_content,
             toggle_content,

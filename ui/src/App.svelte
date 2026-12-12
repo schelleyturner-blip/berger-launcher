@@ -237,7 +237,7 @@
               {/if}
             </div>
           {/if}
-          {#if bar.primary}<button class="btn primary lg" disabled={bar.primary.disabled} onclick={bar.primary.run}>{bar.primary.label}</button>{/if}
+          {#if bar.primary}<button class="btn primary go lg" disabled={bar.primary.disabled} onclick={bar.primary.run}>{bar.primary.label}</button>{/if}
         {/if}
       </div>
       <WindowControls />

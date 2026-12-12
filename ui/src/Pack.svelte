@@ -2,7 +2,7 @@
   import { call, onDrop, loaderLabel, kinds, fmtSize, fmtTime, trustMeta, trustText } from './lib.js'
   import { installs, games, say, play, ui, setBar, activeAccount } from './store.svelte.js'
   import Cover from './Cover.svelte'
-  import BurgerEater from './BurgerEater.svelte'
+  import Mascot from './Mascot.svelte'
   import PackEdit from './PackEdit.svelte'
   import Toggle from './Toggle.svelte'
   import Audit from './Audit.svelte'
@@ -240,7 +240,7 @@
 
   {#if prog?.state === 'running' || finishing}
     <div class="card status eatrow">
-      <BurgerEater progress={pct / 100} done={prog?.state === 'done'} scale={3} label="A pixel guy eating a burger as the game downloads" />
+      <Mascot face={prog?.state === 'done' ? 'passed' : 'happy'} size={72} label="The Berger mascot while the game downloads" />
       <div class="eatinfo">
         {#if prog?.state === 'running'}
           <div style="display:flex;justify-content:space-between"><span>Downloading game files: {prog.stage}</span><span class="muted">{prog.done} of {prog.total}</span></div>

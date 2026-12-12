@@ -1,5 +1,5 @@
 <script>
-  import { call, applyAccent, applyTheme, applyColors, applyMotion, accents, themeModes, colorGroups, resolveTheme } from './lib.js'
+  import { call, swatch, applyAccent, applyTheme, applyColors, applyMotion, accents, themeModes, colorGroups, resolveTheme } from './lib.js'
   import { say, checkUpdates, setBar, prefs, ui, notes } from './store.svelte.js'
   import Toggle from './Toggle.svelte'
   import DataFolder from './DataFolder.svelte'
@@ -81,11 +81,11 @@
         </div>
       </div>
       <div class="field col">
-        <div><div class="name">Accent<Reset label="accent" keys={['accent']} {cfg} {defaults} onreset={set} /></div><div class="hint">Shows on focus rings, selected items and progress bars. Buttons stay ink.</div></div>
+        <div><div class="name">Accent<Reset label="accent" keys={['accent']} {cfg} {defaults} onreset={set} /></div><div class="hint">Shows on focus rings, selected items and progress bars. Play and the main buttons stay cream.</div></div>
         <div class="swatches" role="radiogroup" aria-label="Accent color">
           {#each accents as [k, t]}
             <button class="sw" role="radio" aria-checked={cfg.accent === k} class:on={cfg.accent === k} data-accent={k} onclick={() => set({ accent: k })} title={t} aria-label={t}>
-              <i style="background:oklch(var(--acc-l) {accents.find((a) => a[0] === k)[2]} {accents.find((a) => a[0] === k)[3]})"></i><span>{t}</span>
+              <i style="background:{swatch(k)}"></i><span>{t}</span>
             </button>
           {/each}
           <label class="sw custom" class:on={cfg.accent.startsWith('#')} title="Pick any color">

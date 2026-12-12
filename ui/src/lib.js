@@ -198,6 +198,8 @@ const mock = {
   delete_screenshot: () => null,
   scan_launchers: () => [{ source: 'Prism / MultiMC', name: 'Create Adventures', path: 'C:\\Users\\you\\AppData\\Roaming\\PrismLauncher\\instances\\Create Adventures', mc_version: '1.20.1', loader: 'forge', mods: 64 }, { source: 'CurseForge app', name: 'All the Mods 9', path: 'C:\\Users\\you\\curseforge\\minecraft\\Instances\\All the Mods 9', mc_version: '1.20.1', loader: 'forge', mods: 412 }],
   check_launcher_folder: () => null,
+  scan_launcher_folder: () => [{ source: 'Modrinth App', name: 'My Main Pack', path: 'C:\\Users\\you\\AppData\\Roaming\\ModrinthApp\\profiles\\Main Pack', mc_version: '1.21.1', loader: 'fabric', mods: 112 }],
+  pick_folder: () => 'C:\\Users\\you\\AppData\\Roaming\\ModrinthApp',
   import_launcher: () => ({ id: 'create-adventures', name: 'Create Adventures', loader: 'forge', mc_version: '1.20.1' }),
   rename_instance: () => null, set_notes: () => null, set_cover_file: () => null, set_cover_screenshot: () => null, clear_cover: () => null,
   cover_data: ({ id }) => (id === 'survival' ? 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1d4e5f"/><stop offset="1" stop-color="#0f2a1d"/></linearGradient></defs><rect width="640" height="360" fill="url(#g)"/><rect y="250" width="640" height="110" fill="#3b5d2e"/><circle cx="520" cy="70" r="34" fill="#fde047"/></svg>') : null),

@@ -1,5 +1,6 @@
 <script>
   import { call, listen, fmtBytes } from './lib.js'
+  import BurgerEater from './BurgerEater.svelte'
   // The window for updating Berger itself: it checks, shows what is new, downloads with a progress bar, then installs.
   // Nothing can be closed by accident while the download or install is running.
   let { onclose } = $props()
@@ -43,6 +44,7 @@
       await call('app_update_install')
       // On Windows the installer takes over and Berger closes by itself. Elsewhere Berger opens again from here.
       phase = 'installing'
+      await new Promise((r) => setTimeout(r, 1500)) // let him finish the burger
       await call('restart_app')
     } catch (e) { err = String(e); failedAt = 'install'; phase = 'error' }
     off?.()
@@ -85,10 +87,11 @@
         <div class="tnum">You have {current}. Your packs, worlds and settings are not touched by an update.</div>
         {#if info.notes}<div class="notes mono" tabindex="0" aria-label="What is new">{info.notes}</div>{/if}
       {:else if phase === 'downloading'}
+        <div class="eat"><BurgerEater progress={pct / 100} scale={4} label="A pixel guy eating a burger as the update downloads" /></div>
         <div class="bar" role="progressbar" aria-label="Download progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow={total ? pct : undefined}><i style="width:{pct}%"></i></div>
         <div class="muted tnum">{total ? `${fmtBytes(done)} of ${fmtBytes(total)} (${pct}%)` : fmtBytes(done)}</div>
       {:else if phase === 'installing'}
-        <div class="bar" role="progressbar" aria-label="Installing"><i class="wait"></i></div>
+        <div class="eat"><BurgerEater done scale={4} label="The pixel guy finishes the burger" /></div>
         <div class="muted" role="status">Berger will close and open again by itself. This takes a few seconds.</div>
       {:else}
         <div class="err" role="alert">{err}</div>
@@ -119,7 +122,5 @@
   .notes{max-height:180px;overflow:auto;white-space:pre-wrap;font-size:12px;line-height:1.5;padding:10px 12px;background:var(--bg-sidebar);border:1px solid var(--line-faint);border-radius:6px;color:var(--text)}
   .err{color:var(--bad)}
   .foot{display:flex;justify-content:flex-end;gap:8px;margin-top:4px;min-height:32px}
-  .wait{width:35%;animation:slide 1.2s ease-in-out infinite alternate}
-  @keyframes slide{from{margin-left:0}to{margin-left:65%}}
-  @media (prefers-reduced-motion:reduce){.wait{animation:none;width:100%}}
+  .eat{display:flex;justify-content:center;padding:4px 0 2px}
 </style>

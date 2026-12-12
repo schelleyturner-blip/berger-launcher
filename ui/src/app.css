@@ -2,6 +2,8 @@
 html,body,#app{height:100%;margin:0}
 body{background:var(--bg-base);color:var(--text-1);font:400 13px/20px var(--font-ui);overflow:hidden;font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
 /* While the theme changes, nothing animates, so the switch is instant. */
+html.splashing,html.splashing body,html.splash-leaving,html.splash-leaving body{background:transparent}
+html.splashing .shell{opacity:0}
 @keyframes rise{from{opacity:0;transform:translateY(6px)}}
 @keyframes pop{from{opacity:0;transform:translateY(-3px) scale(.97)}}
 @keyframes fade{from{opacity:0}}

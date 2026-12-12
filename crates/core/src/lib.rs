@@ -449,7 +449,12 @@ impl Core {
     // ---- Import from other launchers ----
 
     pub fn scan_launchers(&self) -> Vec<importer::Found> {
-        importer::scan(&importer::default_roots())
+        importer::scan_all()
+    }
+
+    /// Every instance inside a folder the person picked.
+    pub fn scan_launcher_folder(&self, path: &Path) -> Vec<importer::Found> {
+        importer::scan_folder(path)
     }
 
     /// Is this folder an instance from another launcher?
@@ -459,7 +464,7 @@ impl Core {
 
     /// Step 1: make the pack, quickly. The copying happens in `finish_import`.
     pub fn begin_import(&self, path: &Path) -> Result<instance::Instance> {
-        let found = importer::detect(path).ok_or_else(|| Error::Other("That folder is not an instance from Prism, MultiMC or the CurseForge app.".into()))?;
+        let found = importer::detect(path).ok_or_else(|| Error::Other("That folder is not an instance from Prism, MultiMC, the CurseForge app or the Modrinth App.".into()))?;
         self.instances.create(&found.name, &found.loader, &found.mc_version)
     }
 

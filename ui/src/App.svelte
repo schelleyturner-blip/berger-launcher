@@ -11,6 +11,7 @@
   import PackIcon from './PackIcon.svelte'
   import Developer from './Developer.svelte'
   import WindowControls from './WindowControls.svelte'
+  import Splash from './Splash.svelte'
   import { barIcons } from './barIcons.js'
   import Notifications from './Notifications.svelte'
   import Skins from './Skins.svelte'
@@ -96,6 +97,8 @@
     return () => mq.removeEventListener('change', on)
   })
 
+  // The welcome screen shows once per start, unless animations are off.
+  let splash = $state(typeof document !== 'undefined' && document.documentElement.getAttribute('data-motion') !== 'off')
   watchInstalls()
   watchGames()
   loadAccounts()
@@ -257,10 +260,11 @@
   {#if ui.appUpdate}<AppUpdate onclose={() => (ui.appUpdate = false)} />{/if}
   {#if toast.text}<div class="toast" role="status">{toast.text}</div>{/if}
 </div>
+{#if splash}<Splash ondone={() => (splash = false)} />{/if}
 {#if switcher}<div class="scrim clear" role="presentation" onclick={() => (switcher = false)}></div>{/if}
 
 <style>
-  .shell{display:flex;height:100%}
+  .shell{display:flex;height:100%;background:var(--bg-base);transition:opacity 320ms var(--ease)}
   .rail{position:relative;display:flex;width:240px;flex-shrink:0;transition:width var(--t-drawer) var(--ease);background:var(--bg-sidebar);border-right:1px solid var(--line)}
   .rail.collapsed{width:52px}
   .strip{width:48px;flex-shrink:0;display:flex;flex-direction:column;align-items:center;padding:8px 0;gap:4px;border-right:1px solid var(--line-faint)}

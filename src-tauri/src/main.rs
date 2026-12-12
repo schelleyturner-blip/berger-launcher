@@ -321,6 +321,8 @@ async fn app_update_install(app: AppHandle, core: Shared<'_>) -> Res<()> {
             },
             move || {
                 let _ = b.emit("app-update", AppProgress { stage: "install", done: 0, total: 0 });
+                // The installer closes Berger right after this. A short wait lets the burger animation finish.
+                std::thread::sleep(std::time::Duration::from_millis(1600));
             },
         )
         .await
@@ -609,6 +611,17 @@ fn scan_launchers(core: Shared) -> Vec<Found> {
 #[tauri::command]
 fn check_launcher_folder(core: Shared, path: PathBuf) -> Option<Found> {
     core.check_launcher_folder(&path)
+}
+
+#[tauri::command]
+fn scan_launcher_folder(core: Shared, path: PathBuf) -> Vec<Found> {
+    core.scan_launcher_folder(&path)
+}
+
+/// A native folder picker, for choosing where another launcher keeps its instances.
+#[tauri::command]
+async fn pick_folder(title: String) -> Option<PathBuf> {
+    tauri::async_runtime::spawn_blocking(move || rfd::FileDialog::new().set_title(title).pick_folder()).await.ok().flatten()
 }
 
 #[tauri::command]
@@ -960,6 +973,8 @@ fn main() {
             installed_records,
             scan_launchers,
             check_launcher_folder,
+            scan_launcher_folder,
+            pick_folder,
             import_launcher,
             rename_instance,
             set_notes,

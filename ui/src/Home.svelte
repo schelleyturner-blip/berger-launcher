@@ -5,6 +5,7 @@
   import Cover from './Cover.svelte'
   import FromCode from './FromCode.svelte'
   import PackIcon from './PackIcon.svelte'
+  import BurgerEater from './BurgerEater.svelte'
   let { onopen, onupgrade, onaccount } = $props()
 
   let packs = $state([])
@@ -29,6 +30,8 @@
   // Leaving the box empty folds it back to the icon.
   function closeSearch() { if (!search.trim()) searchOpen = false }
   let incoming = $state(null) // a .mrpack that was dropped: { path, report }
+  let pickNote = $state('')
+  let typedPath = $state('')
   let others = $state(null) // instances found in other launchers, or a dropped instance folder
   let scanning = $state(false)
   let over = $state(false)
@@ -79,8 +82,8 @@
         over = false
         const path = e.paths?.find((p) => /\.mrpack$/i.test(p))
         if (!path) {
-          const found = (await Promise.all((e.paths ?? []).map((p) => call('check_launcher_folder', { path: p }).catch(() => null)))).filter(Boolean)
-          if (found.length) others = found
+          const found = (await Promise.all((e.paths ?? []).map((p) => call('scan_launcher_folder', { path: p }).catch(() => [])))).flat()
+          if (found.length) { others = found; pickNote = '' }
           else if (e.paths?.length) say('Drop mods onto a pack. Drop a .mrpack or another launcher\'s instance folder here to import it.', true)
           return
         }
@@ -92,8 +95,19 @@
   async function findOthers() {
     scanning = true
     others = (await call('scan_launchers').catch(() => [])) ?? []
+    pickNote = others.length ? '' : 'Nothing found in the usual places for Prism, MultiMC, the CurseForge app or the Modrinth App. Choose the folder yourself below.'
     scanning = false
-    if (!others.length) say('No Prism, MultiMC or CurseForge instances found in the usual places. Drop an instance folder onto this window instead.', true)
+  }
+  // Look inside a folder the person chose, and list every pack in it so one can be picked.
+  async function lookIn(path) {
+    if (!path) return
+    const found = (await call('scan_launcher_folder', { path }).catch(() => [])) ?? []
+    pickNote = found.length ? '' : 'No packs found in that folder. Pick the launcher\'s data folder (like ModrinthApp) or the folder of one pack.'
+    if (found.length) others = found
+  }
+  async function chooseFolder() {
+    const path = await call('pick_folder', { title: 'Choose a launcher folder or a pack folder' }).catch(() => null)
+    await lookIn(path)
   }
   async function importOther(f) {
     try {
@@ -141,10 +155,18 @@
     </div>
   </div>
 
-  {#if others?.length}
+  {#if others}
     <div class="card form col">
       <div style="display:flex;justify-content:space-between;align-items:center"><div style="font-weight:500">Import from another launcher</div><button class="btn" onclick={() => (others = null)}>Close</button></div>
-      <div class="muted" style="font-size:13px">Berger copies the mods, config, worlds, resource packs and settings. The original stays exactly as it is. You can also drop an instance folder on this window.</div>
+      <div class="muted" style="font-size:13px">Works with Prism, MultiMC, the CurseForge app and the Modrinth App. Berger copies the mods, config, worlds, resource packs and settings. The original stays exactly as it is.</div>
+      {#if pickNote}<div class="err">{pickNote}</div>{/if}
+      <div class="line">
+        <button class="btn primary" onclick={chooseFolder}>Choose a folder...</button>
+        <form class="line" style="flex:1;min-width:0" onsubmit={(e) => { e.preventDefault(); lookIn(typedPath.trim()) }}>
+          <input class="in" style="flex:1;min-width:0" placeholder="or paste a folder path" aria-label="Folder path" bind:value={typedPath} />
+          <button class="btn" disabled={!typedPath.trim()}>Look</button>
+        </form>
+      </div>
       {#each others as f (f.path)}
         <div class="line other">
           <div style="flex:1;min-width:0"><b>{f.name}</b> <span class="muted mono" style="font-size:12px">{loaderLabel[f.loader] ?? f.loader} {f.mc_version} · {f.mods} {f.mods === 1 ? 'mod' : 'mods'} · {f.source}</span></div>
@@ -242,7 +264,7 @@
             <div class="meta tnum">{shell.counts[p.id] ?? 0} mods · {loaderLabel[p.loader] ?? p.loader} {p.mc_version}</div>
             {#if e?.state === 'running'}
               <div class="meta tnum" style="display:flex;justify-content:space-between"><span>Downloading: {e.stage}</span><span>{e.done}/{e.total}</span></div>
-              <div class="bar"><i style="width:{pct(e)}%"></i></div>
+              <div class="eatsm"><BurgerEater progress={pct(e) / 100} scale={1.5} label="A pixel guy eating a burger as the game downloads" /><div class="bar"><i style="width:{pct(e)}%"></i></div></div>
             {:else if e?.state === 'error'}<div class="err" style="font-size:12px">Download failed</div>
             {:else if updating.has(p.id)}<div class="meta" style="display:flex;align-items:center;gap:8px"><span class="sdot warn"></span>Updates waiting</div>
             {:else if !ready}<div class="meta">Needs download</div>
@@ -298,6 +320,8 @@
   .fico:hover .tip,.fico:focus-visible .tip{opacity:1;visibility:visible}
   .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
   .chips{display:flex;gap:8px;flex-wrap:wrap}
+  .eatsm{display:flex;align-items:center;gap:10px}
+  .eatsm .bar{flex:1}
   .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(256px,1fr));gap:16px}
   .pack{position:relative;display:flex;flex-direction:column;background:var(--bg-raised);border:1px solid var(--line);border-radius:var(--r-panel);overflow:hidden;transition:border-color var(--t-hover) var(--ease),transform var(--t-hover) var(--ease);animation:rise var(--t-page) var(--ease) backwards}
   .pack:hover{transform:translateY(-1px)}

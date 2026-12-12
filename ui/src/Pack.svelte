@@ -2,6 +2,7 @@
   import { call, onDrop, loaderLabel, kinds, fmtSize, fmtTime, trustMeta, trustText } from './lib.js'
   import { installs, games, say, play, ui, setBar, activeAccount } from './store.svelte.js'
   import Cover from './Cover.svelte'
+  import BurgerEater from './BurgerEater.svelte'
   import PackEdit from './PackEdit.svelte'
   import Toggle from './Toggle.svelte'
   import Audit from './Audit.svelte'
@@ -40,6 +41,19 @@
   let busy = $state(false)
 
   const prog = $derived(installs[pack.id])
+  // When a download ends, the guy gets a moment to finish the burger before the panel goes away.
+  let finishing = $state(false)
+  let wasRunning = false
+  $effect(() => {
+    const running = prog?.state === 'running'
+    if (wasRunning && prog?.state === 'done') {
+      finishing = true
+      const t = setTimeout(() => (finishing = false), 2200)
+      wasRunning = running
+      return () => clearTimeout(t)
+    }
+    wasRunning = running
+  })
   const pct = $derived(prog && prog.total ? Math.round((prog.done / prog.total) * 100) : 0)
   const running = $derived(games.running[pack.id])
   const ready = $derived(pack.ready || prog?.state === 'done')
@@ -224,10 +238,15 @@
     </div>
   </div>
 
-  {#if prog?.state === 'running'}
-    <div class="card status">
-      <div style="display:flex;justify-content:space-between"><span>Downloading game files: {prog.stage}</span><span class="muted">{prog.done} of {prog.total}</span></div>
-      <div class="bar"><i style="width:{pct}%"></i></div>
+  {#if prog?.state === 'running' || finishing}
+    <div class="card status eatrow">
+      <BurgerEater progress={pct / 100} done={prog?.state === 'done'} scale={3} label="A pixel guy eating a burger as the game downloads" />
+      <div class="eatinfo">
+        {#if prog?.state === 'running'}
+          <div style="display:flex;justify-content:space-between"><span>Downloading game files: {prog.stage}</span><span class="muted">{prog.done} of {prog.total}</span></div>
+          <div class="bar"><i style="width:{pct}%"></i></div>
+        {:else}<span>Game files are ready.</span>{/if}
+      </div>
     </div>
   {:else if prog?.state === 'error'}
     <div class="card status"><span class="err">Download failed: {prog.message}</span><button class="btn" onclick={() => call('install_game', { id: pack.id })}>Retry</button></div>
@@ -377,6 +396,8 @@
 
 <style>
   .copyset{display:flex;flex-direction:column;gap:6px;align-items:flex-start}
+  .eatrow{flex-direction:row!important;align-items:center;gap:16px}
+  .eatinfo{flex:1;display:flex;flex-direction:column;gap:8px}
   .status{padding:12px 16px;display:flex;flex-direction:column;gap:8px}
   .status:has(button){flex-direction:row;justify-content:space-between;align-items:center}
   .drop{border:1px dashed var(--line2);border-radius:6px;padding:36px;text-align:center;display:flex;flex-direction:column;gap:10px;align-items:center}

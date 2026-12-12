@@ -12,5 +12,7 @@ tauri-build = { version = "2", features = [] }
 berger-core = { path = "../crates/core" }
 tauri = { version = "2", features = [] }
 tauri-plugin-updater = "2"
+# The native folder picker, used by Import a pack
+rfd = "0.15"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

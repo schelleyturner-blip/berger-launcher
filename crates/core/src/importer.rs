@@ -1,4 +1,4 @@
-//! Bring packs over from other launchers: Prism and MultiMC instances, and CurseForge app instances.
+//! Bring packs over from other launchers: Prism and MultiMC instances, CurseForge app instances, and Modrinth App profiles.
 //! Reading only. The original folder is never changed or deleted.
 use crate::{Error, Result};
 use serde::{Deserialize, Serialize};
@@ -9,7 +9,7 @@ use std::{
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Found {
-    /// "Prism / MultiMC" or "CurseForge app"
+    /// "Prism / MultiMC", "CurseForge app" or "Modrinth App"
     pub source: String,
     pub name: String,
     pub path: PathBuf,
@@ -36,6 +36,162 @@ pub fn default_roots() -> Vec<PathBuf> {
     }
     v.dedup();
     v
+}
+
+/// Where the Modrinth App keeps its data. Its profiles are in a `profiles` folder inside, and a database lists them.
+pub fn modrinth_roots() -> Vec<PathBuf> {
+    let env = |k: &str| std::env::var_os(k).map(PathBuf::from);
+    let mut v = vec![];
+    if let Some(c) = env("THESEUS_CONFIG_DIR") {
+        v.push(c);
+    }
+    if let Some(a) = env("APPDATA") {
+        v.push(a.join("ModrinthApp"));
+        v.push(a.join("com.modrinth.theseus"));
+    }
+    if let Some(x) = env("XDG_DATA_HOME") {
+        v.push(x.join("ModrinthApp"));
+    }
+    if let Some(h) = env("USERPROFILE").or_else(|| env("HOME")) {
+        v.push(h.join(".local/share/ModrinthApp"));
+        v.push(h.join("Library/Application Support/ModrinthApp"));
+    }
+    v.dedup();
+    v
+}
+
+/// Everything Berger can find in the usual places: Prism, MultiMC, CurseForge and the Modrinth App.
+pub fn scan_all() -> Vec<Found> {
+    let mut out = scan(&default_roots());
+    for r in modrinth_roots() {
+        for f in scan_modrinth(&r) {
+            if !out.iter().any(|o| o.path == f.path) {
+                out.push(f);
+            }
+        }
+    }
+    out.sort_by_key(|f| f.name.to_lowercase());
+    out
+}
+
+/// Look inside a folder the person chose. It can be one instance, a launcher's instances folder, or a launcher's whole data
+/// folder (like the Modrinth App's), and Berger lists every instance it finds so one can be picked.
+pub fn scan_folder(dir: &Path) -> Vec<Found> {
+    let mut out: Vec<Found> = vec![];
+    let mut add = |fs: Vec<Found>| {
+        for f in fs {
+            if !out.iter().any(|o| o.path == f.path) {
+                out.push(f);
+            }
+        }
+    };
+    add(detect(dir).into_iter().collect());
+    add(scan(&[dir.to_owned()]));
+    add(scan_modrinth(dir));
+    for sub in ["instances", "Instances", "minecraft/Instances", "profiles"] {
+        let d = dir.join(sub);
+        if d.is_dir() {
+            add(scan(&[d]));
+        }
+    }
+    out.sort_by_key(|f| f.name.to_lowercase());
+    out
+}
+
+/// One profile row from the Modrinth App's database: (folder name, display name, Minecraft version, loader).
+type MrRow = (String, String, String, String);
+
+fn mr_loader(s: &str) -> &'static str {
+    match s.to_lowercase().as_str() {
+        "fabric" => "fabric",
+        "quilt" => "quilt",
+        "forge" => "forge",
+        "neoforge" => "neoforge",
+        _ => "vanilla",
+    }
+}
+
+/// Reads the profile list from `app.db`. A copy is read, because the Modrinth App may have the original open.
+fn modrinth_db_rows(app_dir: &Path) -> Vec<MrRow> {
+    let db = app_dir.join("app.db");
+    if !db.is_file() {
+        return vec![];
+    }
+    let tmp = std::env::temp_dir().join(format!("berger-mrdb-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0)));
+    if fs::create_dir_all(&tmp).is_err() {
+        return vec![];
+    }
+    for name in ["app.db", "app.db-wal", "app.db-shm"] {
+        let from = app_dir.join(name);
+        if from.is_file() {
+            let _ = fs::copy(&from, tmp.join(name));
+        }
+    }
+    let rows = (|| -> Option<Vec<MrRow>> {
+        let conn = rusqlite::Connection::open(tmp.join("app.db")).ok()?;
+        let mut stmt = conn.prepare("SELECT * FROM profiles").ok()?;
+        let cols: Vec<String> = stmt.column_names().iter().map(|c| c.to_lowercase()).collect();
+        let at = |names: &[&str]| names.iter().find_map(|n| cols.iter().position(|c| c == n));
+        let (p, n, g, l) = (at(&["path"])?, at(&["name"]), at(&["game_version"])?, at(&["mod_loader", "loader"]));
+        let mapped = stmt
+            .query_map([], |r| {
+                let get = |i: usize| r.get::<_, Option<String>>(i).ok().flatten().unwrap_or_default();
+                Ok((get(p), n.map(get).unwrap_or_default(), get(g), l.map(get).unwrap_or_default()))
+            })
+            .ok()?;
+        Some(mapped.flatten().collect())
+    })();
+    let _ = fs::remove_dir_all(&tmp);
+    rows.unwrap_or_default()
+}
+
+/// Profiles older Modrinth App versions kept in `profile.json` inside each profile folder.
+fn modrinth_legacy(dir: &Path) -> Option<MrRow> {
+    let v: serde_json::Value = serde_json::from_slice(&fs::read(dir.join("profile.json")).ok()?).ok()?;
+    let m = v.get("metadata")?;
+    let mc = m.get("game_version")?.as_str()?.to_owned();
+    let loader = m.get("loader").and_then(|l| l.as_str()).unwrap_or("vanilla").to_owned();
+    let name = m.get("name").and_then(|n| n.as_str()).map(str::to_owned).or_else(|| dir.file_name().map(|n| n.to_string_lossy().into_owned()))?;
+    Some((dir.file_name()?.to_string_lossy().into_owned(), name, mc, loader))
+}
+
+fn modrinth_found(profiles: &Path, row: &MrRow) -> Option<Found> {
+    let dir = profiles.join(&row.0);
+    if row.0.is_empty() || row.0.contains(['/', '\\']) || row.0 == ".." || !dir.is_dir() || row.2.is_empty() {
+        return None;
+    }
+    let name = if row.1.trim().is_empty() { row.0.clone() } else { row.1.clone() };
+    Some(Found { source: "Modrinth App".into(), name, path: dir.clone(), mc_version: row.2.clone(), loader: mr_loader(&row.3).into(), mods: count_mods(&dir) })
+}
+
+/// Every Modrinth App profile under a data folder (the one that has `app.db` and `profiles`).
+pub fn scan_modrinth(app_dir: &Path) -> Vec<Found> {
+    let profiles = app_dir.join("profiles");
+    if !profiles.is_dir() {
+        return vec![];
+    }
+    let mut out: Vec<Found> = modrinth_db_rows(app_dir).iter().filter_map(|r| modrinth_found(&profiles, r)).collect();
+    for e in fs::read_dir(&profiles).into_iter().flatten().flatten() {
+        if out.iter().any(|f| f.path == e.path()) {
+            continue;
+        }
+        if let Some(f) = modrinth_legacy(&e.path()).and_then(|r| modrinth_found(&profiles, &r)) {
+            out.push(f);
+        }
+    }
+    out.sort_by_key(|f| f.name.to_lowercase());
+    out
+}
+
+/// Is this folder one Modrinth App profile? It lives in `<app data>/profiles/<name>`.
+fn detect_modrinth(dir: &Path) -> Option<Found> {
+    let profiles = dir.parent()?;
+    if profiles.file_name()? != "profiles" {
+        return None;
+    }
+    let app = profiles.parent()?;
+    let me = dir.file_name()?.to_string_lossy().into_owned();
+    modrinth_db_rows(app).iter().find(|r| r.0 == me).and_then(|r| modrinth_found(profiles, r)).or_else(|| modrinth_legacy(dir).and_then(|r| modrinth_found(profiles, &r)))
 }
 
 /// Every instance found directly inside the given folders.
@@ -128,7 +284,7 @@ pub fn detect(dir: &Path) -> Option<Found> {
         let name = if cf.name.trim().is_empty() { dir.file_name()?.to_string_lossy().into_owned() } else { cf.name };
         return Some(Found { source: "CurseForge app".into(), name, path: dir.to_owned(), mc_version: mc, loader: loader.into(), mods: count_mods(dir) });
     }
-    None
+    detect_modrinth(dir)
 }
 
 /// What gets copied. Launcher-specific files (versions, libraries, logs) are left behind on purpose.
@@ -296,5 +452,45 @@ mod tests {
         assert!(!pack.join("mods/evil.jar").exists());
         assert!(!pack.join("config").exists());
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn modrinth_app_profiles_are_found_from_its_database() {
+        let app = tmp("mrapp");
+        let pdir = app.join("profiles/Main Pack");
+        fs::create_dir_all(pdir.join("mods")).unwrap();
+        fs::write(pdir.join("mods/sodium.jar"), b"x").unwrap();
+        fs::write(pdir.join("mods/old.jar.disabled"), b"x").unwrap();
+        fs::create_dir_all(app.join("profiles/Gone")).unwrap();
+        let conn = rusqlite::Connection::open(app.join("app.db")).unwrap();
+        conn.execute("CREATE TABLE profiles (path TEXT PRIMARY KEY, name TEXT, game_version TEXT, mod_loader TEXT, mod_loader_version TEXT)", []).unwrap();
+        conn.execute("INSERT INTO profiles VALUES ('Main Pack', 'My Main Pack', '1.21.1', 'fabric', '0.16.9')", []).unwrap();
+        conn.execute("INSERT INTO profiles VALUES ('Missing', 'Not on disk', '1.20.1', 'forge', NULL)", []).unwrap();
+        drop(conn);
+
+        let found = scan_modrinth(&app);
+        assert_eq!(found.len(), 1, "only profiles whose folder exists");
+        let f = &found[0];
+        assert_eq!((f.source.as_str(), f.name.as_str(), f.mc_version.as_str(), f.loader.as_str(), f.mods), ("Modrinth App", "My Main Pack", "1.21.1", "fabric", 2));
+        assert_eq!(game_dir(f), pdir, "the game files are in the profile folder itself");
+
+        // Picking the profile folder, the profiles folder, or the whole app folder all lead to it.
+        assert_eq!(detect(&pdir).map(|f| f.name), Some("My Main Pack".to_owned()));
+        assert_eq!(scan_folder(&pdir).len(), 1);
+        assert_eq!(scan_folder(&app).len(), 1);
+        assert_eq!(scan_folder(&app.join("profiles")).len(), 1);
+        let _ = fs::remove_dir_all(app);
+    }
+
+    #[test]
+    fn older_modrinth_profiles_with_a_json_file_are_found() {
+        let app = tmp("mrold");
+        let pdir = app.join("profiles/Old One");
+        fs::create_dir_all(pdir.join("mods")).unwrap();
+        fs::write(pdir.join("profile.json"), br#"{"metadata":{"name":"Old One","game_version":"1.19.2","loader":"forge"}}"#).unwrap();
+        let found = scan_modrinth(&app);
+        assert_eq!(found.len(), 1);
+        assert_eq!((found[0].mc_version.as_str(), found[0].loader.as_str()), ("1.19.2", "forge"));
+        let _ = fs::remove_dir_all(app);
     }
 }

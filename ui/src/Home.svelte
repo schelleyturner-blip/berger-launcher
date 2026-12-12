@@ -2,6 +2,7 @@
   import { call, loaderLabel, onDrop, fmtTime, fmtDate } from './lib.js'
   import { installs, games, say, play, notes, shell, packStatus, setBar } from './store.svelte.js'
   import Cover from './Cover.svelte'
+  import FromCode from './FromCode.svelte'
   let { onopen, onupgrade, onaccount } = $props()
 
   let packs = $state([])
@@ -21,6 +22,7 @@
   let others = $state(null) // instances found in other launchers, or a dropped instance folder
   let scanning = $state(false)
   let over = $state(false)
+  let codeOpen = $state(false) // the paste-a-code dialog
   const loaders = [['fabric', 'Fabric'], ['quilt', 'Quilt'], ['neoforge', 'NeoForge'], ['forge', 'Forge'], ['vanilla', 'Vanilla']]
 
   const recent = $derived([...packs].filter((p) => p.last_played).sort((a, b) => b.last_played - a.last_played).slice(0, 3))
@@ -33,7 +35,7 @@
     try { packs = await call('list_instances') } catch (e) { say(String(e), true) }
   }
   load()
-  $effect(() => { setBar('home', { utility: [{ label: scanning ? 'Looking...' : 'Import', disabled: scanning, run: findOthers }], primary: { label: 'New Pack', run: openForm } }) })
+  $effect(() => { setBar('home', { utility: [{ label: 'Pack code', run: () => (codeOpen = true) }, { label: scanning ? 'Looking...' : 'Import', disabled: scanning, run: findOthers }], primary: { label: 'New Pack', run: openForm } }) })
   // Reload the list when a download starts or finishes so the Ready chip is right.
   $effect(() => { Object.values(installs).map((e) => e.state).join(); load() })
   $effect(() => { Object.values(games.running).join(); load() })
@@ -100,6 +102,8 @@
     } catch (e) { say(String(e), true) }
   }
 </script>
+
+{#if codeOpen}<FromCode onclose={() => (codeOpen = false)} ondone={() => { codeOpen = false; load() }} />{/if}
 
 <section class="page">
   <div class="titlebar">

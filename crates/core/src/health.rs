@@ -118,7 +118,7 @@ mod tests {
     use crate::{modrinth::Dependency, settings::Overrides};
 
     fn inst(loader: &str) -> Instance {
-        Instance { id: "p".into(), name: "P".into(), loader: loader.into(), mc_version: "1.21.1".into(), favorite: false, tags: vec![], created: 0, ready: true, loader_version: None, version_id: None, overrides: Overrides::default(), playtime_secs: 0, last_played: 0, shared_mods: None, cover: false, notes: String::new(), mute_updates: false }
+        Instance { id: "p".into(), name: "P".into(), loader: loader.into(), mc_version: "1.21.1".into(), favorite: false, tags: vec![], created: 0, ready: true, loader_version: None, version_id: None, overrides: Overrides::default(), playtime_secs: 0, last_played: 0, shared_mods: None, cover: false, notes: String::new(), mute_updates: false, no_game_sync: false, link: None, share_out: None }
     }
 
     fn rec(id: &str, file: &str) -> Record {

@@ -44,11 +44,40 @@ impl Core {
     /// A signed-in account with a token that works right now.
     pub async fn fresh_account(&self, id: Option<&str>) -> Result<auth::Account> {
         let acct = self.accounts.get(id)?;
-        let fresh = auth::refresh(&self.http, &self.settings.get().client_id, &acct).await?;
+        let fresh = match auth::refresh(&self.http, &self.settings.get().client_id, &acct).await {
+            Ok(f) => f,
+            Err(e) => {
+                // Only Microsoft saying no counts. A dropped connection must not look like a lost sign-in.
+                if e.to_string().starts_with("Please sign in again") {
+                    self.accounts.mark_stale(&acct.id, true);
+                }
+                return Err(e);
+            }
+        };
+        self.accounts.mark_stale(&acct.id, false);
         if fresh != acct {
             self.accounts.update(fresh.clone())?;
         }
         Ok(fresh)
+    }
+
+    /// Take the shared game settings before the game starts (`start`), or give back what changed after it closes.
+    /// A problem here never stops the game. It only means this pack's settings were not shared this time.
+    pub(crate) fn game_sync(&self, inst: &crate::instance::Instance, pack_dir: &Path, start: bool) {
+        let s = self.settings.get();
+        let sw = crate::gamesync::Switches { options: s.sync_options, servers: s.sync_servers, packs: s.sync_resourcepacks };
+        if inst.no_game_sync || !sw.any() {
+            return;
+        }
+        let shared = self.dirs.root.join("shared-game");
+        let _ = if start { crate::gamesync::pull(&shared, pack_dir, sw) } else { crate::gamesync::push(&shared, pack_dir, sw) };
+    }
+
+    /// Ask every saved account for a working token, so one that Microsoft turned down is noticed before Play fails.
+    pub async fn check_accounts(&self) {
+        for a in self.accounts.list() {
+            let _ = self.fresh_account(Some(&a.id)).await;
+        }
     }
 
     pub fn running(&self) -> Vec<String> {
@@ -107,6 +136,7 @@ impl Core {
             }
             cmd.args.extend(crate::quickplay::args(&pack_dir, &inst.mc_version, t)?);
         }
+        self.game_sync(&inst, &pack_dir, true);
         run_hook(&settings.pre_launch, &pack_dir).await?;
 
         let mut c = std::process::Command::new(&cmd.program);
@@ -138,6 +168,9 @@ impl Core {
             if let Ok(mut i) = core.instances.get(&id) {
                 i.playtime_secs += secs;
                 let _ = core.instances.save(&i);
+            }
+            if let (Ok(i), Ok(dir)) = (core.instances.get(&id), core.instances.dir(&id)) {
+                core.game_sync(&i, &dir, false);
             }
             let _ = run_hook(&post_exit, &core.instances.dir(&id).unwrap_or_default()).await;
             events(GameEvent::Exit { code, secs });

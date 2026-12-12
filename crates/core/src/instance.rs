@@ -44,6 +44,38 @@ pub struct Instance {
     /// Skip this pack when looking for mod updates to tell the person about.
     #[serde(default)]
     pub mute_updates: bool,
+    /// This pack keeps its own game settings even when sharing is on.
+    #[serde(default)]
+    pub no_game_sync: bool,
+    /// Set when the pack came from a shared pack code. Lets a newer code from the same person update it.
+    #[serde(default)]
+    pub link: Option<ShareLink>,
+    /// Set once the person lets friends take updates from this pack.
+    #[serde(default)]
+    pub share_out: Option<ShareOut>,
+}
+
+/// What a pack remembers about the share codes it gave out.
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+pub struct ShareOut {
+    pub id: String,
+    pub rev: u32,
+    /// The mod versions in the last code, so the number only goes up when something really changed.
+    #[serde(default)]
+    pub last: Vec<String>,
+}
+
+/// Where a pack came from, when it came from a friend's share code.
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+pub struct ShareLink {
+    pub share_id: String,
+    pub rev: u32,
+    /// Whether this pack may take updates from that code. Off until the person turns it on.
+    #[serde(default)]
+    pub accept_updates: bool,
+    /// The (project, version) pairs that code gave last time, so the next update can tell what the person changed since.
+    #[serde(default)]
+    pub base: Vec<(String, String)>,
 }
 
 /// Instances live as folders: `<root>/<id>/instance.json` plus the game folders.
@@ -125,7 +157,7 @@ impl Store {
             overrides: Overrides::default(),
             playtime_secs: 0,
             last_played: 0,
-            shared_mods: None, cover: false, notes: String::new(), mute_updates: false,
+            shared_mods: None, cover: false, notes: String::new(), mute_updates: false, no_game_sync: false, link: None, share_out: None,
         };
         self.save(&inst)?;
         Ok(inst)

@@ -15,8 +15,10 @@
   import Files from './Files.svelte'
   import Servers from './Servers.svelte'
   import Health from './Health.svelte'
+  import ShareDialog from './ShareDialog.svelte'
 
   let { pack, onbrowse, onupgrade, onaccount, onopen, onrefresh } = $props()
+  let shareOpen = $state(false)
 
   let tab = $state('mod')
   let items = $state([])
@@ -194,11 +196,13 @@
   // Play is the one main action, so it lives in the top bar.
   $effect(() => {
     setBar('pack', {
-      utility: [{ label: 'Audit Mods', run: () => (auditOpen ? (auditOpen = false) : openAudit()) }, { label: 'Frame Cost', run: () => (frameOpen = !frameOpen) }, { label: 'Upgrade', run: () => onupgrade(pack) }, { label: 'Export', run: exportPack }],
+      utility: [{ label: 'Audit Mods', run: () => (auditOpen ? (auditOpen = false) : openAudit()) }, { label: 'Frame Cost', run: () => (frameOpen = !frameOpen) }, { label: 'Upgrade', run: () => onupgrade(pack) }, { label: 'Share', run: () => (shareOpen = true) }, { label: 'Export', run: exportPack }],
       primary: running ? { label: 'Stop', run: () => call('kill_game', { id: pack.id }) } : { label: 'Play', disabled: !ready, run: () => play(pack, onaccount) }
     })
   })
 </script>
+
+{#if shareOpen}<ShareDialog {pack} onclose={() => (shareOpen = false)} />{/if}
 
 <section class="page">
   <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px">

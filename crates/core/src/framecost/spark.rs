@@ -197,7 +197,7 @@ fn text(b: &[u8]) -> String {
 /// Doubles that arrive packed in one block or one by one.
 fn doubles(out: &mut f64, w: &Wire) {
     match w {
-        Wire::Len(b) => *out += b.chunks_exact(8).map(|c| f64::from_le_bytes(c.try_into().unwrap())).sum::<f64>(),
+        Wire::Len(b) => *out += (0..b.len() / 8).map(|i| f64::from_le_bytes(b[i * 8..i * 8 + 8].try_into().unwrap())).sum::<f64>(),
         Wire::Fixed64(v) => *out += f64::from_bits(*v),
         _ => {}
     }

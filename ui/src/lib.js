@@ -6,7 +6,8 @@ const defaults = {
   width: 1280, height: 720, fullscreen: false, after_launch: 'keep', show_console: false,
   pre_launch: '', wrapper: '', post_exit: '', env: '', check_updates: true,
   client_id: '', show_snapshots: false, hide_curseforge: false, crash_reports: false, max_backups: 10, notify_mods: true,
-  audit_offline: false, block_flagged: false, curseforge_proxy: ''
+  audit_offline: false, block_flagged: false, curseforge_proxy: '',
+  sync_options: false, sync_servers: false, sync_resourcepacks: false, keep_tweaks: false
 }
 const sample = {
   mod: [{ name: 'sodium-fabric-0.6.1.jar', size: 1200000, enabled: true, is_dir: false }, { name: 'lithium-fabric-0.14.3.jar', size: 800000, enabled: true, is_dir: false }, { name: 'mapview-1.4.0.jar', size: 300000, enabled: false, is_dir: false }, { name: 'shadyutils-1.0.jar', size: 96000, enabled: true, is_dir: false }, { name: 'custom-private-1.0.jar', size: 410000, enabled: true, is_dir: false }, { name: 'oldlib-0.9.jar', size: 52000, enabled: true, is_dir: false }],
@@ -126,11 +127,15 @@ const mock = {
   system_info: () => ({ version: '0.1.0', total_memory_mb: 16384, data_dir: 'C:\\Users\\you\\AppData\\Roaming\\berger-launcher', os: 'windows' }),
   recommended_memory: () => 6144,
   installed_records: () => [{ project_id: 'a', version_id: 'v1', title: 'Sodium', version_number: '0.6.1', file: 'sodium-fabric-0.6.1.jar', kind: 'mod' }, { project_id: 'l', version_id: 'v2', title: 'Lithium', version_number: '0.14.3', file: 'lithium-fabric-0.14.3.jar', kind: 'mod' }],
-  list_accounts: () => [{ id: 'u1', name: 'Turner', active: true }],
+  list_accounts: () => [{ id: 'u1', name: 'Turner', active: true, needs_signin: false }], check_accounts: () => null,
   sign_in_start: () => ({ user_code: 'AB12CD34', device_code: 'dc', verification_uri: 'https://www.microsoft.com/link', interval: 5, expires_in: 900 }),
   sign_in_poll: () => false, set_active_account: () => null, remove_account: () => null,
-  skin_profile: () => ({ id: 'u1', name: 'Turner', skins: [{ id: 's', state: 'ACTIVE', url: SKIN, variant: 'CLASSIC' }], capes: [{ id: 'c1', state: 'ACTIVE', url: '', alias: 'Migrator' }, { id: 'c2', state: 'INACTIVE', url: '', alias: 'Vanilla' }] }),
-  upload_skin: () => null, set_cape: () => null,
+  skin_profile: () => ({ id: 'u1', name: 'Turner', skins: [{ id: 's', state: 'ACTIVE', url: SKIN, variant: 'CLASSIC' }], capes: [{ id: 'c1', state: 'ACTIVE', url: 'http://textures.minecraft.net/texture/c1', alias: 'Migrator' }, { id: 'c2', state: 'INACTIVE', url: 'http://textures.minecraft.net/texture/c2', alias: 'Vanilla' }] }),
+  share_export: () => 'BERGER1:xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx',
+  share_preview: () => ({ name: 'Survival Plus', loader: 'fabric', mc_version: '1.21.1', mods: ['Sodium', 'Lithium', 'Fabric API', 'Iris Shaders'].map((t, i) => ({ project: 'p' + i, version: 'v' + i, title: t, number: '1.0' })), others: ['custom-tweak.jar'], missing: 0, update: null }),
+  share_install: () => ({ id: 'survival-plus', name: 'Survival Plus' }), share_apply: () => ({ added: 1, updated: 2, removed: 0, skipped: 0, failed: [] }),
+  set_accept_updates: () => null, set_game_sync: () => null,
+  texture_data: () => SKIN, upload_skin: () => null, set_cape: () => null,
   launch: (a) => { if (typeof window !== 'undefined') (window.__launched ??= []).push(a); return null }, kill_game: () => true, running_games: () => [],
   list_backups: () => [{ name: '1765000000-before-install.zip', reason: 'before install', created: 1765000000, size: 2400000 }, { name: '1764990000-manual.zip', reason: 'manual', created: 1764990000, size: 2300000 }],
   audit_mods: () => ({

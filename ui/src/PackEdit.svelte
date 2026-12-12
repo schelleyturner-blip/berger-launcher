@@ -63,6 +63,16 @@
       onduplicated?.(c)
     } catch (e) { say(String(e), true) }
   }
+  async function gameSync(v) {
+    await call('set_game_sync', { id: pack.id, share: v }).catch((e) => say(String(e), true))
+    pack.no_game_sync = !v
+    onchange?.()
+  }
+  async function accept(v) {
+    await call('set_accept_updates', { id: pack.id, on: v }).catch((e) => say(String(e), true))
+    pack.link.accept_updates = v
+    onchange?.()
+  }
   async function mute(v) {
     await call('mute_pack_updates', { id: pack.id, muted: v }).catch((e) => say(String(e), true))
     pack.mute_updates = v
@@ -100,6 +110,16 @@
     <div><div class="name">Update notices</div><div class="hint">Tell me when mods in this pack have updates. Turn off for a pack you keep frozen.</div></div>
     <Toggle on={!pack.mute_updates} label="Update notices for this pack" onchange={(v) => mute(!v)} />
   </div>
+  <div class="field">
+    <div><div class="name">Share game settings</div><div class="hint">When sharing is on in Settings, this pack takes your shared options, servers and resource packs. Turn off to give this pack its own.</div></div>
+    <Toggle on={!pack.no_game_sync} label="Share game settings with this pack" onchange={gameSync} />
+  </div>
+  {#if pack.link}
+  <div class="field">
+    <div><div class="name">Accept updates from the sender</div><div class="hint">This pack came from a friend's code. When on, a newer code from them can update it, after a backup. Off until you turn it on.</div></div>
+    <Toggle on={pack.link.accept_updates} label="Accept updates from the sender" onchange={accept} />
+  </div>
+  {/if}
   <div class="field col">
     <div style="display:flex;justify-content:space-between;align-items:center">
       <div><div class="name">Make a copy</div><div class="hint">Same mods and settings under a new name. Handy before trying something risky.</div></div>

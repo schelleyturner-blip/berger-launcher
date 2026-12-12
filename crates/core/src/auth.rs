@@ -31,6 +31,8 @@ pub struct AccountInfo {
     pub id: String,
     pub name: String,
     pub active: bool,
+    /// Microsoft turned down the saved sign-in, so this account must sign in again.
+    pub needs_signin: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -57,12 +59,14 @@ struct Data {
 pub struct Store {
     path: PathBuf,
     data: Mutex<Data>,
+    /// Accounts whose saved sign-in was refused. Kept in memory only, and re-checked each time the app looks.
+    stale: Mutex<std::collections::HashSet<String>>,
 }
 
 impl Store {
     pub fn open(path: PathBuf) -> Self {
         let data = fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-        Self { path, data: Mutex::new(data) }
+        Self { path, data: Mutex::new(data), stale: Mutex::default() }
     }
 
     fn save(&self, d: &Data) -> Result<()> {
@@ -77,11 +81,18 @@ impl Store {
 
     pub fn list(&self) -> Vec<AccountInfo> {
         let d = self.data.lock().unwrap();
-        d.accounts.iter().map(|a| AccountInfo { id: a.id.clone(), name: a.name.clone(), active: d.active.as_deref() == Some(&a.id) }).collect()
+        let stale = self.stale.lock().unwrap();
+        d.accounts.iter().map(|a| AccountInfo { id: a.id.clone(), name: a.name.clone(), active: d.active.as_deref() == Some(&a.id), needs_signin: stale.contains(&a.id) }).collect()
+    }
+
+    pub fn mark_stale(&self, id: &str, stale: bool) {
+        let mut s = self.stale.lock().unwrap();
+        if stale { s.insert(id.to_owned()); } else { s.remove(id); }
     }
 
     /// Add or replace an account, and make it the active one.
     pub fn put(&self, a: Account) -> Result<()> {
+        self.mark_stale(&a.id, false);
         let mut d = self.data.lock().unwrap();
         d.active = Some(a.id.clone());
         d.accounts.retain(|x| x.id != a.id);
@@ -270,6 +281,24 @@ pub struct Profile {
     pub capes: Vec<Cape>,
 }
 
+/// Only Mojang's texture host is ever fetched. Profile links come back as plain http, so this makes them https.
+pub fn texture_url(url: &str) -> Option<String> {
+    let rest = url.strip_prefix("http://").or_else(|| url.strip_prefix("https://"))?;
+    let host = rest.split('/').next()?;
+    (host == "textures.minecraft.net" && rest.len() > host.len() + 1).then(|| format!("https://{rest}"))
+}
+
+/// A skin or cape picture as a data URL, so the 3D viewer never depends on a web address loading in the window.
+pub async fn texture_data(http: &reqwest::Client, url: &str) -> Result<String> {
+    use base64::Engine;
+    let url = texture_url(url).ok_or_else(|| Error::Other("That is not a Minecraft skin or cape address.".into()))?;
+    let bytes = http.get(url).send().await?.error_for_status()?.bytes().await?;
+    if bytes.len() > 300_000 || !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return Err(Error::Other("That skin or cape picture is not a small PNG.".into()));
+    }
+    Ok(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(&bytes)))
+}
+
 pub async fn profile(http: &reqwest::Client, token: &str) -> Result<Profile> {
     Ok(http.get(format!("{MC}/minecraft/profile")).bearer_auth(token).send().await?.error_for_status()?.json().await?)
 }
@@ -302,6 +331,19 @@ mod tests {
 
     fn acct(id: &str) -> Account {
         Account { id: id.into(), name: format!("name-{id}"), ms_refresh: "r".into(), mc_token: "SECRET".into(), mc_expires: 1 }
+    }
+
+    #[test]
+    fn a_refused_sign_in_is_flagged_until_the_next_sign_in() {
+        let dir = std::env::temp_dir().join(format!("berger-stale-{}", now()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let s = Store::open(dir.join("accounts.json"));
+        s.put(acct("a")).unwrap();
+        assert!(!s.list()[0].needs_signin);
+        s.mark_stale("a", true);
+        assert!(s.list()[0].needs_signin);
+        s.put(acct("a")).unwrap();
+        assert!(!s.list()[0].needs_signin);
     }
 
     #[test]
@@ -356,6 +398,16 @@ mod tests {
         let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
         // No client id and no network: it must return before asking for either.
         assert_eq!(rt.block_on(refresh(&reqwest::Client::new(), "", &a)).unwrap(), a);
+    }
+
+    #[test]
+    fn texture_urls_are_https_and_only_mojang() {
+        assert_eq!(texture_url("http://textures.minecraft.net/texture/abc").as_deref(), Some("https://textures.minecraft.net/texture/abc"));
+        assert_eq!(texture_url("https://textures.minecraft.net/texture/abc").as_deref(), Some("https://textures.minecraft.net/texture/abc"));
+        assert!(texture_url("https://evil.example/texture/abc").is_none());
+        assert!(texture_url("https://textures.minecraft.net.evil.example/x").is_none());
+        assert!(texture_url("https://textures.minecraft.net/").is_none());
+        assert!(texture_url("file:///etc/passwd").is_none());
     }
 
     #[test]

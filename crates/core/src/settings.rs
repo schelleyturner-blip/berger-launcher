@@ -55,6 +55,12 @@ pub struct Settings {
     pub block_flagged: bool,
     /// Address of a CurseForge lookup proxy. Empty means CurseForge is not asked.
     pub curseforge_proxy: String,
+    // Shared game settings across packs. Each is off until you turn it on.
+    pub sync_options: bool,
+    pub sync_servers: bool,
+    pub sync_resourcepacks: bool,
+    /// Keep the mods you added, turned off or removed when a shared pack updates.
+    pub keep_tweaks: bool,
 }
 
 impl Default for Settings {
@@ -87,6 +93,10 @@ impl Default for Settings {
             audit_offline: false,
             block_flagged: false,
             curseforge_proxy: String::new(),
+            sync_options: false,
+            sync_servers: false,
+            sync_resourcepacks: false,
+            keep_tweaks: false,
         }
     }
 }

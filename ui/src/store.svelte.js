@@ -84,6 +84,11 @@ export async function checkUpdates() {
     }
   } catch {}
   try {
+    await call('check_accounts')
+    await loadAccounts()
+    for (const a of accounts.list.filter((x) => x.needs_signin)) items.push({ key: `signin:${a.id}`, kind: 'signin', title: `${a.name} needs to sign in again`, detail: 'Microsoft did not accept the saved sign-in. Nothing else was lost.' })
+  } catch {}
+  try {
     const a = await call('app_update')
     if (a) items.push({ key: `app:${a.version}`, kind: 'app', title: `Berger ${a.version} is out`, detail: 'A newer version of the launcher is ready to install.', url: a.url })
   } catch {}

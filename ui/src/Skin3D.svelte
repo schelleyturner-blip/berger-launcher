@@ -1,7 +1,7 @@
 <script>
   // A Minecraft skin as a turnable 3D model, drawn with plain CSS 3D. No libraries.
   // Drag to turn it. The arms and legs swing a little unless the system asks for less motion.
-  let { src = '', slim = false, s = 6, height = 300 } = $props()
+  let { src = '', cape = '', slim = false, s = 6, height = 300, turn = true } = $props()
 
   let th = $state(64)
   let yaw = $state(-30)
@@ -25,7 +25,7 @@
       const dt = Math.min(n - last, 60)
       last = n
       t += dt / 1000
-      if (!held) yaw += dt * 0.018
+      if (!held && turn) yaw += dt * 0.018
       raf = requestAnimationFrame(tick)
     }
     raf = requestAnimationFrame(tick)
@@ -49,7 +49,9 @@
       { u: 48, v: 48, w: aw, h: 12, d: 4, x: 4 + aw / 2, y: 0, g: 0.25, swing: -1 },
       { u: 0, v: 32, w: 4, h: 12, d: 4, x: -2, y: 12, g: 0.25, swing: -1 },
       { u: 0, v: 48, w: 4, h: 12, d: 4, x: 2, y: 12, g: 0.25, swing: 1 }
-    ])
+    ]),
+    // The cape hangs off the back, drawn from its own 64 by 32 picture.
+    ...(cape ? [{ u: 0, v: 0, w: 10, h: 16, d: 1, x: 0, y: 2, cape: true }] : [])
   ])
   const names = ['front', 'back', 'right', 'left', 'top', 'bottom']
 
@@ -78,9 +80,11 @@
       top: `rotateX(90deg) translateZ(${hh}px)`,
       bottom: `rotateX(-90deg) translateZ(${hh}px) scaleY(-1)`
     }[side]
-    return `width:${W * s}px;height:${H * s}px;left:${(-W * s) / 2}px;top:${(-H * s) / 2}px;transform:${at}${p.mirror ? ' scaleX(-1)' : ''};background-image:url("${src}");background-size:${64 * s * kx}px ${th * s * ky}px;background-position:${-fu * s * kx}px ${-fv * s * ky}px`
+    const [pic, ph] = p.cape ? [cape, 32] : [src, th]
+    return `width:${W * s}px;height:${H * s}px;left:${(-W * s) / 2}px;top:${(-H * s) / 2}px;transform:${at}${p.mirror ? ' scaleX(-1)' : ''};background-image:url("${pic}");background-size:${64 * s * kx}px ${ph * s * ky}px;background-position:${-fu * s * kx}px ${-fv * s * ky}px`
   }
   function place(p) {
+    if (p.cape) return `transform:translate3d(0,${p.y * s}px,${-2.5 * s}px) rotateX(${-6 - Math.sin(t * 1.6) * 2}deg) rotateY(180deg);transform-origin:0 ${-8 * s}px 0`
     const a = p.swing ? Math.sin(t * 2.4) * p.swing * 16 : 0
     const pivot = p.swing ? -((p.h / 2 + (p.g ?? 0)) * s) : 0
     return `transform:translate3d(${p.x * s}px,${p.y * s}px,0) rotateX(${a}deg);transform-origin:0 ${pivot}px 0`

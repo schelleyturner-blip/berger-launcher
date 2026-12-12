@@ -233,6 +233,11 @@ pub async fn check_updates(mr: &Modrinth, inst: &Instance, dir: &Path) -> Result
 pub async fn install_version(mr: &Modrinth, http: &reqwest::Client, inst: &Instance, dir: &Path, version_id: &str) -> Result<Record> {
     let ver = mr.version(version_id).await?;
     let info = mr.project(&ver.project_id).await?;
+    install_fetched(mr, http, inst, dir, &ver, &info).await
+}
+
+/// Same as `install_version` when the version and project are already in hand, so a long list costs no extra requests.
+pub async fn install_fetched(mr: &Modrinth, http: &reqwest::Client, inst: &Instance, dir: &Path, ver: &Version, info: &crate::modrinth::ProjectInfo) -> Result<Record> {
     let kind = match info.project_type.as_str() {
         "resourcepack" => Kind::ResourcePack,
         "shader" => Kind::ShaderPack,
@@ -251,13 +256,13 @@ pub async fn install_version(mr: &Modrinth, http: &reqwest::Client, inst: &Insta
         }
     }
     records.retain(|r| r.project_id != info.id);
-    let rec = Record { project_id: info.id, version_id: ver.id.clone(), title: info.title, version_number: ver.version_number.clone(), file: name, kind };
+    let rec = Record { project_id: info.id.clone(), version_id: ver.id.clone(), title: info.title.clone(), version_number: ver.version_number.clone(), file: name, kind };
     records.push(rec.clone());
     save(dir, &records)?;
 
     // Anything the new version requires that the pack lacks. A failure here shows up in the health check, so it does not undo the update.
     let have: HashSet<String> = installed_ids(dir).into_iter().collect();
-    for d in required_deps(&ver, &have) {
+    for d in required_deps(ver, &have) {
         if let Some(p) = d.project_id {
             let _ = install_project(mr, http, inst, dir, &p, Kind::Mod).await;
         }

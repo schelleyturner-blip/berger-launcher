@@ -9,6 +9,7 @@
   import Screenshots from './Screenshots.svelte'
   import Palette from './Palette.svelte'
   import Notifications from './Notifications.svelte'
+  import Skins from './Skins.svelte'
   import AppUpdate from './AppUpdate.svelte'
   import { call, applyAccent, applyTheme, resolveTheme, fmtBytes, loaderLabel } from './lib.js'
   import { toast, notes, bar, shell, prefs, packStatus, loadShell, checkUpdates, ui, watchInstalls, watchGames, loadAccounts, activeAccount } from './store.svelte.js'
@@ -25,10 +26,11 @@
     ['home', 'Home', 'M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z'],
     ['browse', 'Browse', 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z'],
     ['upgrade', 'Upgrade Center', 'M12 19V5M5 12l7-7 7 7'],
+    ['skins', 'Skins', 'M12 4a3 3 0 1 0 0 6a3 3 0 0 0 0-6zM5 20c0-4 3-6 7-6s7 2 7 6'],
     ['screens', 'Screenshots', 'M4 5h16v14H4zM4 15l5-5 4 4 3-3 4 4'],
     ['settings', 'Settings', 'M4 7h9M17 7h3M4 12h3M11 12h9M4 17h11M19 17h1M13 7a2 2 0 1 0 4 0a2 2 0 1 0-4 0M7 12a2 2 0 1 0 4 0a2 2 0 1 0-4 0M15 17a2 2 0 1 0 4 0a2 2 0 1 0-4 0']
   ]
-  const crumbName = { home: 'Home', accounts: 'Accounts', screens: 'Screenshots', settings: 'Settings' }
+  const crumbName = { home: 'Home', accounts: 'Accounts', skins: 'Skins', screens: 'Screenshots', settings: 'Settings' }
 
   const openPack = (p) => { pack = p; screen = 'pack' }
   const openUpgrade = (p) => { pack = p; screen = 'upgrade' }
@@ -98,6 +100,9 @@
     applyAccent(s.accent)
   }).catch(() => {})
 
+  // A small dot on Settings while a newer Berger is waiting. The Updates bell shows it too.
+  const appUpdateWaiting = $derived(notes.items.some((i) => i.kind === 'app'))
+
   const pct = (v, t) => (t > 0 ? Math.min(100, Math.round((v / t) * 100)) : 0)
 </script>
 
@@ -107,10 +112,12 @@
   <aside class="rail" class:collapsed>
     <div class="strip">
       <div class="mark" title="Berger Launcher"><Burger size={22} /></div>
+      <div class="betatag" title="Berger is in beta. Expect rough edges and frequent updates.">BETA</div>
       <div class="icons">
         {#each nav as [k, t, d]}
-          <button class="ico" class:on={screen === k || (k === 'home' && screen === 'pack')} disabled={(k === 'upgrade' || k === 'browse') && !packs.length && !pack} aria-label={t} title={t} onclick={() => goto(k)}>
+          <button class="ico" class:on={screen === k || (k === 'home' && screen === 'pack')} disabled={(k === 'upgrade' || k === 'browse') && !packs.length && !pack} aria-label={t + (k === 'settings' && appUpdateWaiting ? ', update available' : '')} title={k === 'settings' && appUpdateWaiting ? 'Settings (update available)' : t} onclick={() => goto(k)}>
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path {d} /></svg>
+            {#if k === 'settings' && appUpdateWaiting}<span class="dot" aria-hidden="true"></span>{/if}
           </button>
         {/each}
       </div>
@@ -162,7 +169,7 @@
         </div>
       </div>
     {/if}
-    {#if notes.open}<Notifications onpack={openById} onsettings={() => (screen = 'settings')} />{/if}
+    {#if notes.open}<Notifications onpack={openById} onsettings={() => (screen = 'settings')} onaccount={() => (screen = 'accounts')} />{/if}
   </aside>
 
   <div class="col">
@@ -200,6 +207,7 @@
     <main>
       {#if screen === 'home'}<Home onopen={openPack} onupgrade={openUpgrade} onaccount={() => (screen = 'accounts')} />
       {:else if screen === 'accounts'}<Accounts />
+      {:else if screen === 'skins'}<Skins onaccount={() => (screen = 'accounts')} />
       {:else if screen === 'screens'}<Screenshots />
       {:else if screen === 'browse'}{#key pack?.id}<Browse {pack} {packs} onhome={() => (screen = 'home')} onpick={(id) => (pack = packs.find((p) => p.id === id) ?? pack)} />{/key}
       {:else if screen === 'settings'}<Settings />
@@ -229,6 +237,8 @@
   .ico.on{background:var(--bg-selected);color:var(--text-1)}
   .ico.on::before{content:'';position:absolute;left:-8px;top:6px;bottom:6px;width:2px;background:var(--accent);border-radius:1px}
   .ico:disabled{opacity:.4;cursor:default}
+  .betatag{align-self:center;margin:-4px 0 8px;padding:1px 4px;border:1px solid var(--line);border-radius:4px;color:var(--text-2);font-size:8px;line-height:11px;letter-spacing:.08em;user-select:none}
+  .dot{position:absolute;top:5px;right:5px;width:7px;height:7px;border-radius:50%;background:var(--btn-primary-bg);box-shadow:0 0 0 2px var(--bg-sidebar)}
   .badge{position:absolute;top:1px;right:0;min-width:15px;height:15px;border-radius:8px;background:var(--btn-primary-bg);color:var(--btn-primary-fg);font-size:10px;line-height:15px;text-align:center;padding:0 3px}
   .avatar{width:28px;height:28px;margin-top:4px;border-radius:50%;border:1px solid var(--line-strong);background:var(--bg-raised);font-size:12px;text-transform:uppercase;display:flex;align-items:center;justify-content:center}
   .avatar.on{border-color:var(--text-1)}

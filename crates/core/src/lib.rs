@@ -9,6 +9,7 @@ pub mod cover;
 pub mod datamove;
 pub mod download;
 pub mod framecost;
+pub mod gamesync;
 pub mod files;
 pub mod game;
 pub mod hardware;
@@ -29,6 +30,7 @@ pub mod play;
 pub mod quickplay;
 pub mod screens;
 pub mod settings;
+pub mod share;
 pub mod upgrade;
 pub mod usage;
 
@@ -375,6 +377,10 @@ impl Core {
 
     pub async fn skin_profile(&self, account: Option<&str>) -> Result<auth::Profile> {
         auth::profile(&self.http, &self.fresh_account(account).await?.mc_token).await
+    }
+
+    pub async fn texture_data(&self, url: &str) -> Result<String> {
+        auth::texture_data(&self.http, url).await
     }
 
     pub async fn upload_skin(&self, account: Option<&str>, path: &Path, variant: &str) -> Result<()> {

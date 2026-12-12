@@ -52,6 +52,7 @@ enum Job {
     Game,
     Mrpack(PathBuf),
     Import(PathBuf),
+    Share(String),
 }
 
 fn start_install(app: AppHandle, core: Arc<Core>, id: String, job: Job) {
@@ -66,6 +67,7 @@ fn start_install(app: AppHandle, core: Arc<Core>, id: String, job: Job) {
         let result = match &job {
             Job::Mrpack(path) => core.finish_mrpack(&id, path, &report).await,
             Job::Import(path) => core.finish_import(&id, path, &report).await,
+            Job::Share(code) => core.share_finish(&id, code, &report).await,
             Job::Game => core.install_game(&id, &report).await,
         };
         let (state, message) = match result {
@@ -547,6 +549,12 @@ fn list_accounts(core: Shared) -> Vec<AccountInfo> {
 }
 
 #[tauri::command]
+async fn check_accounts(core: Shared<'_>) -> Res<()> {
+    core.check_accounts().await;
+    Ok(())
+}
+
+#[tauri::command]
 async fn sign_in_start(core: Shared<'_>) -> Res<DeviceCode> {
     core.sign_in_start().await.map_err(s)
 }
@@ -569,6 +577,11 @@ fn remove_account(core: Shared, id: String) -> Res<()> {
 #[tauri::command]
 async fn skin_profile(core: Shared<'_>, account: Option<String>) -> Res<Profile> {
     core.skin_profile(account.as_deref()).await.map_err(s)
+}
+
+#[tauri::command]
+async fn texture_data(core: Shared<'_>, url: String) -> Res<String> {
+    core.texture_data(&url).await.map_err(s)
 }
 
 #[tauri::command]
@@ -807,6 +820,42 @@ fn import_mrpack(app: AppHandle, core: Shared, path: PathBuf) -> Res<Instance> {
     Ok(inst)
 }
 
+// ---- Sharing a pack as a code ----
+
+/// A code for a pack. With `updates`, friends who turn on updates can take later changes.
+#[tauri::command]
+fn share_export(core: Shared, id: String, updates: bool) -> Res<String> {
+    core.share_export(&id, updates).map_err(s)
+}
+
+#[tauri::command]
+async fn share_preview(core: Shared<'_>, code: String) -> Res<berger_core::share::Preview> {
+    core.share_preview(&code).await.map_err(s)
+}
+
+/// Makes the pack at once and fills it in the background, like importing a modpack file.
+#[tauri::command]
+fn share_install(app: AppHandle, core: Shared, code: String) -> Res<Instance> {
+    let inst = core.share_begin(&code).map_err(s)?;
+    start_install(app, core.inner().clone(), inst.id.clone(), Job::Share(code));
+    Ok(inst)
+}
+
+#[tauri::command]
+async fn share_apply(core: Shared<'_>, id: String, code: String) -> Res<berger_core::share::Applied> {
+    core.share_apply(&id, &code, &berger_core::download::quiet()).await.map_err(s)
+}
+
+#[tauri::command]
+fn set_accept_updates(core: Shared, id: String, on: bool) -> Res<()> {
+    core.set_accept_updates(&id, on).map_err(s)
+}
+
+#[tauri::command]
+fn set_game_sync(core: Shared, id: String, share: bool) -> Res<()> {
+    core.set_game_sync(&id, share).map_err(s)
+}
+
 /// Writes `<pack>/exports/<id>.mrpack` and returns where it went.
 #[tauri::command]
 async fn export_mrpack(core: Shared<'_>, id: String) -> Res<String> {
@@ -926,6 +975,8 @@ fn main() {
             set_active_account,
             remove_account,
             skin_profile,
+            check_accounts,
+            texture_data,
             upload_skin,
             set_cape,
             list_backups,
@@ -952,6 +1003,12 @@ fn main() {
             speed_pack,
             check_mrpack,
             import_mrpack,
+            share_export,
+            share_preview,
+            share_install,
+            share_apply,
+            set_accept_updates,
+            set_game_sync,
             export_mrpack,
             hardware_scan,
             hardware_tiers,

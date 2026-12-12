@@ -231,7 +231,7 @@ mod tests {
             overrides: Overrides::default(),
             playtime_secs: 0,
             last_played: 0,
-            shared_mods: None, cover: false, notes: String::new(), mute_updates: false,
+            shared_mods: None, cover: false, notes: String::new(), mute_updates: false, no_game_sync: false, link: None, share_out: None,
         }
     }
 

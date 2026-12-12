@@ -1,6 +1,6 @@
 <script>
   import { call, applyAccent, applyTheme, accents, themeModes } from './lib.js'
-  import { say, checkUpdates, setBar, prefs, ui } from './store.svelte.js'
+  import { say, checkUpdates, setBar, prefs, ui, notes } from './store.svelte.js'
   import Toggle from './Toggle.svelte'
   import DataFolder from './DataFolder.svelte'
   import Reset from './Reset.svelte'
@@ -8,13 +8,15 @@
   import Jvm from './Jvm.svelte'
   import JavaPick from './JavaPick.svelte'
 
-  const sections = ['Appearance', 'Performance', 'Your computer', 'Game window', 'Launch hooks', 'Jar Audit', 'Notifications', 'Launcher']
+  const sections = ['Appearance', 'Performance', 'Your computer', 'Game window', 'Launch hooks', 'Sharing', 'Jar Audit', 'Notifications', 'Launcher']
   let section = $state('Appearance')
   $effect(() => { setBar('settings', {}) })
 
   let cfg = $state(null)
   let defaults = $state(null)
   let sys = $state({ total_memory_mb: 16384, data_dir: '', os: '' })
+  // The bell already knows if a newer Berger is out. Reuse it instead of asking twice.
+  const newer = $derived(notes.items.find((i) => i.kind === 'app') ? { version: notes.items.find((i) => i.kind === 'app').key.slice(4) } : null)
   let timer
   let renotify = false
 
@@ -178,6 +180,30 @@
     </div>
     {/if}
 
+    {#if section === 'Sharing'}
+    <div class="card sec">
+      <h2>Sharing between packs</h2>
+      <div class="hint" style="padding:0 0 4px">All of these are off until you turn them on. When on, a pack takes the shared copy as it starts and gives back what you changed when it closes. The pack you played last wins. A pack can opt out in its own Settings tab.</div>
+      <div class="field">
+        <div><div class="name">Game options<Reset label="game options" keys={['sync_options']} {cfg} {defaults} onreset={set} /></div><div class="hint">Video, controls, sound and the rest of the options screen. A pack only takes options it already knows, so a new Minecraft version is never fed settings it does not understand.</div></div>
+        <Toggle on={cfg.sync_options} label="Share game options" onchange={(v) => set({ sync_options: v })} />
+      </div>
+      <div class="field">
+        <div><div class="name">Server list<Reset label="server list" keys={['sync_servers']} {cfg} {defaults} onreset={set} /></div><div class="hint">The servers you saved, the same in every pack.</div></div>
+        <Toggle on={cfg.sync_servers} label="Share the server list" onchange={(v) => set({ sync_servers: v })} />
+      </div>
+      <div class="field">
+        <div><div class="name">Resource packs<Reset label="resource packs" keys={['sync_resourcepacks']} {cfg} {defaults} onreset={set} /></div><div class="hint">Which resource packs are switched on, and in what order. A pack is only switched on in a pack that has its file.</div></div>
+        <Toggle on={cfg.sync_resourcepacks} label="Share resource pack choices" onchange={(v) => set({ sync_resourcepacks: v })} />
+      </div>
+      <h2 style="margin-top:12px">Packs from friends</h2>
+      <div class="field">
+        <div><div class="name">Keep my own tweaks on update<Reset label="keep my own tweaks" keys={['keep_tweaks']} {cfg} {defaults} onreset={set} /></div><div class="hint">When a friend's pack updates, keep mods you added, mods you removed and mods you turned off. Off means your pack becomes exactly like theirs. Berger always makes a backup first and shows every change before it happens.</div></div>
+        <Toggle on={cfg.keep_tweaks} label="Keep my own tweaks on update" onchange={(v) => set({ keep_tweaks: v })} />
+      </div>
+    </div>
+    {/if}
+
     {#if section === 'Jar Audit'}
     <div class="card sec">
       <h2>Jar Audit</h2>
@@ -210,8 +236,8 @@
     <div class="card sec">
       <h2>Launcher</h2>
       <div class="field">
-        <div><div class="name">Berger version</div><div class="hint tnum">{sys.version}. Updates download inside Berger, with a progress bar.</div></div>
-        <button class="btn" onclick={() => (ui.appUpdate = true)}>Check for updates</button>
+        <div><div class="name">Berger version <span class="betapill">Beta</span></div><div class="hint tnum">{sys.version}. {newer ? `Berger ${newer.version} is ready.` : 'Beta builds change often. Updates download inside Berger, with a progress bar.'}</div></div>
+        <button class={newer ? 'btn primary' : 'btn'} onclick={() => (ui.appUpdate = true)}>{newer ? 'Update now' : 'Check for updates'}</button>
       </div>
       <DataFolder current={sys.data_dir} />
       <div class="field">
@@ -245,6 +271,7 @@
 </section>
 
 <style>
+  .betapill{display:inline-block;margin-left:6px;padding:0 6px;border:1px solid var(--line);border-radius:999px;color:var(--text-2);font-size:10px;line-height:16px;font-weight:500;vertical-align:1px}
   .two{display:grid;grid-template-columns:200px minmax(0,1fr);gap:32px;align-items:start}
   .snav{position:sticky;top:0;display:flex;flex-direction:column;gap:2px}
   .snav button{position:relative;height:32px;padding:0 12px;text-align:left;background:none;border:0;border-radius:var(--r-ctl);color:var(--text-2);transition:background-color var(--t-hover) var(--ease)}

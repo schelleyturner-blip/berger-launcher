@@ -196,7 +196,7 @@
   // Play is the one main action, so it lives in the top bar.
   $effect(() => {
     setBar('pack', {
-      utility: [{ label: 'Audit Mods', run: () => (auditOpen ? (auditOpen = false) : openAudit()) }, { label: 'Frame Cost', run: () => (frameOpen = !frameOpen) }, { label: 'Upgrade', run: () => onupgrade(pack) }, { label: 'Share', run: () => (shareOpen = true) }, { label: 'Export', run: exportPack }],
+      utility: [{ label: 'Share', icon: 'share', run: () => (shareOpen = true) }, { label: 'Audit mods', icon: 'audit', run: () => (auditOpen ? (auditOpen = false) : openAudit()) }, { label: 'Frame cost', icon: 'frame', run: () => (frameOpen = !frameOpen) }, { label: 'Upgrade to a new version', icon: 'upgrade', run: () => onupgrade(pack) }, { label: 'Export as .mrpack', icon: 'export', more: true, run: exportPack }],
       primary: running ? { label: 'Stop', run: () => call('kill_game', { id: pack.id }) } : { label: 'Play', disabled: !ready, run: () => play(pack, onaccount) }
     })
   })

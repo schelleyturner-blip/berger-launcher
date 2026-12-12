@@ -425,8 +425,10 @@ mod tests {
         let base = tmp("base");
         let why = |d: &Path| preview_at(&core, &base, d);
         assert!(why(Path::new("relative/dir")).problems[0].contains("whole folder path"));
-        let top = why(Path::new("/"));
-        assert!(!top.ok && top.suggested.as_deref() == Some("/Berger Launcher"), "{top:?}");
+        // A bare "/" is the top of a drive on Linux and Mac, but on Windows it has no drive letter, so use a real drive root there.
+        let (top_path, want) = if cfg!(windows) { ("C:\\", "C:\\Berger Launcher") } else { ("/", "/Berger Launcher") };
+        let top = why(Path::new(top_path));
+        assert!(!top.ok && top.suggested.as_deref() == Some(want), "{top:?}");
         assert!(why(&root).problems[0].contains("already keeps"));
         assert!(why(&root.join("profiles/new")).problems[0].contains("inside each other"));
         assert!(why(root.parent().unwrap()).problems[0].contains("inside each other"));

@@ -36,7 +36,7 @@
     try { packs = await call('list_instances') } catch (e) { say(String(e), true) }
   }
   load()
-  $effect(() => { setBar('home', { utility: [{ label: 'Pack code', run: () => (codeOpen = true) }, { label: scanning ? 'Looking...' : 'Import', disabled: scanning, run: findOthers }], primary: { label: 'New Pack', run: openForm } }) })
+  $effect(() => { setBar('home', { utility: [{ label: 'Add from pack code', icon: 'code', run: () => (codeOpen = true) }, { label: scanning ? 'Looking...' : 'Import a pack', icon: 'import', disabled: scanning, run: findOthers }], primary: { label: 'New Pack', run: openForm } }) })
   // Reload the list when a download starts or finishes so the Ready chip is right.
   $effect(() => { Object.values(installs).map((e) => e.state).join(); load() })
   $effect(() => { Object.values(games.running).join(); load() })

@@ -42,7 +42,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "src-tauri/updater.pub",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDUzRDdCNzlEM0E5RDUyNzkKUldSNVVwMDZuYmZYVTRaRUNMc1ZRalVBY21LZ2cvZ1hFTXNUN0Jwam00VWo0cVA5c0YwcC8vL3cK",
       "endpoints": [
         "https://github.com/schelleyturner-blip/berger-launcher/releases/latest/download/latest.json"
       ],

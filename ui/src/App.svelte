@@ -9,6 +9,7 @@
   import Screenshots from './Screenshots.svelte'
   import Palette from './Palette.svelte'
   import PackIcon from './PackIcon.svelte'
+  import { barIcons } from './barIcons.js'
   import Notifications from './Notifications.svelte'
   import Skins from './Skins.svelte'
   import AppUpdate from './AppUpdate.svelte'
@@ -19,6 +20,7 @@
   let pack = $state(null)
   let packs = $state([])
   let palette = $state(false)
+  let moreOpen = $state(false)
   let switcher = $state(false)
   let collapsed = $state(false)
   try { collapsed = localStorage.getItem('berger-rail') === 'collapsed' } catch {}
@@ -200,7 +202,30 @@
       </nav>
       <div class="acts">
         {#if owned}
-          {#each bar.utility as u}<button class="btn" disabled={u.disabled} onclick={u.run}>{u.label}</button>{/each}
+          {#each bar.utility.filter((u) => !u.more) as u}
+            <button class="ibtn" disabled={u.disabled} aria-label={u.label} onclick={u.run}>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{@html barIcons[u.icon] ?? ''}</svg>
+              <span class="tip" role="tooltip">{u.label}</span>
+            </button>
+          {/each}
+          {#if bar.utility.some((u) => u.more)}
+            <div class="morewrap">
+              <button class="ibtn" class:open={moreOpen} aria-label="More" aria-haspopup="menu" aria-expanded={moreOpen} onclick={() => (moreOpen = !moreOpen)}>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">{@html barIcons.more}</svg>
+                {#if !moreOpen}<span class="tip" role="tooltip">More</span>{/if}
+              </button>
+              {#if moreOpen}
+                <div class="scrim clear" role="presentation" onclick={() => (moreOpen = false)}></div>
+                <div class="menu modal moremenu" role="menu">
+                  {#each bar.utility.filter((u) => u.more) as u}
+                    <button class="mi" role="menuitem" disabled={u.disabled} onclick={() => { moreOpen = false; u.run() }}>
+                      <span style="display:flex;align-items:center;gap:10px"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{@html barIcons[u.icon] ?? ''}</svg>{u.label}</span>
+                    </button>
+                  {/each}
+                </div>
+              {/if}
+            </div>
+          {/if}
           {#if bar.primary}<button class="btn primary lg" disabled={bar.primary.disabled} onclick={bar.primary.run}>{bar.primary.label}</button>{/if}
         {/if}
       </div>
@@ -269,7 +294,15 @@
   .mi{display:flex;justify-content:space-between;gap:16px;width:100%;height:28px;align-items:center;padding:0 8px;background:none;border:0;border-radius:var(--r-ctl);text-align:left}
   .mi:hover{background:var(--bg-hover)}
   .mi.on{background:var(--bg-selected)}
-  .acts{display:flex;align-items:center;gap:8px}
+  .acts{display:flex;align-items:center;gap:6px}
+  .ibtn{position:relative;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;background:none;border:1px solid transparent;border-radius:var(--r-ctl);color:var(--text-2);transition:background-color var(--t-hover) var(--ease),color var(--t-hover) var(--ease)}
+  .ibtn:hover:not(:disabled),.ibtn.open{background:var(--bg-hover);color:var(--text-1)}
+  .ibtn:disabled{opacity:.4}
+  .tip{position:absolute;top:calc(100% + 6px);right:0;z-index:90;width:max-content;padding:4px 8px;background:var(--bg-overlay);border:1px solid var(--line-strong);border-radius:var(--r-ctl);font-size:12px;color:var(--text-1);opacity:0;visibility:hidden;pointer-events:none;transition:opacity var(--t-hover) var(--ease)}
+  .ibtn:hover .tip,.ibtn:focus-visible .tip{opacity:1;visibility:visible}
+  .morewrap{position:relative}
+  .moremenu{left:auto;right:0;top:34px;min-width:210px}
+  .moremenu .mi{white-space:nowrap}
   main{flex:1;min-height:0}
   .scrim.clear{background:none;z-index:84}
 </style>

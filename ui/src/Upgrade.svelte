@@ -13,6 +13,7 @@
   let busy = $state(false)
   let progress = $state('')
   let error = $state('')
+  let checked = $state(false)
   let chip = $state('look')
   let open = $state({ mods: true })
   let row = $state('')
@@ -58,10 +59,11 @@
   async function init() {
     try {
       versions = (await call('mc_versions')).filter((v) => newer(v, pack.mc_version))
-      if (!versions.length) { error = `Nothing is newer than ${pack.mc_version} yet.`; return }
+      if (!versions.length) { checked = true; return }
       target = versions[0]
       await load()
     } catch (e) { error = String(e) }
+    checked = true
   }
   init()
   const findLeft = () => call('upgrade_incomplete').then((l) => (left = (l ?? []).filter((i) => i.source_id === pack.id))).catch(() => {})
@@ -133,6 +135,16 @@
     <label class="meta tg">Target version
       <select class="in tnum" bind:value={target} onchange={pickTarget} disabled={!versions.length} aria-label="Target version">{#each versions as v}<option>{v}</option>{/each}</select>
     </label>
+  </div>
+
+  <div class="panel can" role="status" aria-label="Can this pack upgrade">
+    {#if versions.length}
+      <span class="sdot ok"></span><span><b>You can upgrade.</b> {pack.name} is on {pack.mc_version}. {versions[0]} is the newest version Berger can move it to.</span>
+    {:else if checked}
+      <span class="sdot"></span><span><b>Nothing to upgrade to.</b> {pack.name} is already on the newest version ({pack.mc_version}).</span>
+    {:else}
+      <span class="sdot"></span><span>Checking for newer versions...</span>
+    {/if}
   </div>
 
   {#each left as i (i.new_id)}
@@ -340,4 +352,5 @@
   .unfinished{display:flex;align-items:center;gap:12px;padding:12px 16px;font-size:13px}
   .plain{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:4px}
   .chk{display:flex;align-items:center;gap:8px;color:var(--text-1)}
+  .can{display:flex;align-items:center;gap:10px;padding:10px 14px;margin:0 0 12px}
 </style>

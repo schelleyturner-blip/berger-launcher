@@ -49,7 +49,7 @@ pub struct Settings {
     pub env: String,
     // Launcher
     pub check_updates: bool,
-    /// This launcher's own Azure app id, from your app registration. Sign-in needs it.
+    /// Only for developers: use a different Azure app id than the one built in. Empty means the built-in one.
     pub client_id: String,
     /// Offer snapshots and pre-releases when making a pack.
     pub show_snapshots: bool,
@@ -95,7 +95,14 @@ pub struct Settings {
     pub bg_veil: u32,
     /// Turn the picture into chunky pixels.
     pub bg_pixelate: bool,
+    /// How many lone stars the constellation background has, 1 (nearly empty) to 5 (packed). 3 is the classic sky.
+    pub bg_star_density: u32,
+    /// How many constellations the background has, 1 to 5. Pegasus is not more likely at any level.
+    pub bg_const_density: u32,
 }
+
+/// Berger's own Microsoft (Azure) app id. It is public by design: it names the app, it is not a secret.
+pub const BUILT_IN_APP_ID: &str = "10e8ab37-dc49-4f80-a5d8-5c5bbffdddc8";
 
 impl Settings {
     /// Keeps the background choices to values the UI knows, whatever was typed into the file.
@@ -110,6 +117,14 @@ impl Settings {
         pick(&mut self.bg_pixel, &["chunky", "medium", "fine"], "chunky");
         self.bg_contrast = self.bg_contrast.clamp(30, 200);
         self.bg_veil = self.bg_veil.min(90);
+        self.bg_star_density = self.bg_star_density.clamp(1, 5);
+        self.bg_const_density = self.bg_const_density.clamp(1, 5);
+    }
+
+    /// The Microsoft app id to sign in with: the built-in one, unless a developer typed their own.
+    pub fn app_id(&self) -> &str {
+        let own = self.client_id.trim();
+        if own.is_empty() { BUILT_IN_APP_ID } else { own }
     }
 }
 
@@ -158,6 +173,8 @@ impl Default for Settings {
             bg_contrast: 70,
             bg_veil: 55,
             bg_pixelate: false,
+            bg_star_density: 3,
+            bg_const_density: 3,
         }
     }
 }
@@ -255,6 +272,25 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_built_in_app_id_is_used_unless_a_developer_sets_their_own() {
+        let mut s = Settings::default();
+        assert_eq!(s.app_id(), BUILT_IN_APP_ID);
+        s.client_id = "   ".into();
+        assert_eq!(s.app_id(), BUILT_IN_APP_ID);
+        s.client_id = " 11111111-2222-3333-4444-555555555555 ".into();
+        assert_eq!(s.app_id(), "11111111-2222-3333-4444-555555555555");
+    }
+
+    #[test]
+    fn densities_default_to_the_classic_sky_and_stay_between_one_and_five() {
+        let d = Settings::default();
+        assert_eq!((d.bg_star_density, d.bg_const_density), (3, 3));
+        let mut s = Settings { bg_star_density: 0, bg_const_density: 99, ..Settings::default() };
+        s.clean_background();
+        assert_eq!((s.bg_star_density, s.bg_const_density), (1, 5));
+    }
 
     #[test]
     fn background_defaults_to_constellations_and_stays_in_range() {

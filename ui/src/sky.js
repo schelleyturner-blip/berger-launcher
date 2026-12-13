@@ -26,9 +26,19 @@ export const pegasus = {
   lines: [[0, 1], [1, 2], [2, 3], [3, 0], [0, 4], [4, 5], [5, 6], [0, 7], [7, 8], [8, 1], [2, 9], [3, 10]]
 }
 
-const COLS = 4
-const ROWS = 3
 export const EGG_CHANCE = 0.16
+
+// Density 1 to 5. Level 3 is the classic sky. Constellations: how many, and how the window is cut into cells (one to a cell, so none touch).
+export const CONST_LEVELS = {
+  1: { cols: 4, rows: 3, min: 2, span: 2 },
+  2: { cols: 4, rows: 3, min: 4, span: 2 },
+  3: { cols: 4, rows: 3, min: 6, span: 3 },
+  4: { cols: 5, rows: 4, min: 9, span: 3 },
+  5: { cols: 5, rows: 4, min: 12, span: 3 }
+}
+// Lone stars: how many.
+export const STAR_LEVELS = { 1: [6, 5], 2: [20, 7], 3: [40, 16], 4: [70, 16], 5: [100, 21] }
+const level = (v) => Math.min(5, Math.max(1, Math.round(Number(v)) || 3))
 
 // A small seeded random number generator, so the layout can be tested.
 export function seeded(seed) {
@@ -45,11 +55,22 @@ function shuffle(a, rnd) {
   return out
 }
 
-// Returns { groups, dust }. Positions are percent of the window, one constellation to a cell, so none touch.
-export function makeSky(rnd = Math.random) {
+// The size of a typical window, to turn percent into pixels when keeping lone stars off the constellations and apart from each other.
+const REF_W = 1000
+const REF_H = 700
+const GAP = 26 // pixels between lone stars, and between a lone star and a constellation
+
+// Returns { groups, dust }. Positions are percent of the window.
+// `opts.egg` fixes whether Pegasus is in the sky (so changing the density can never re-roll him). Left out, it is a fresh 16% chance.
+export function makeSky(rnd = Math.random, opts = {}) {
+  const cl = CONST_LEVELS[level(opts.consts)]
+  const [dMin, dSpan] = STAR_LEVELS[level(opts.stars)]
+  const COLS = cl.cols
+  const ROWS = cl.rows
+  const tight = COLS > 4
   const cells = shuffle(Array.from({ length: COLS * ROWS }, (_, i) => i), rnd)
-  const count = 6 + Math.floor(rnd() * 3)
-  const egg = rnd() < EGG_CHANCE
+  const count = cl.min + Math.floor(rnd() * cl.span)
+  const egg = opts.egg ?? rnd() < EGG_CHANCE
   const picks = shuffle(pool, rnd).slice(0, egg ? count - 1 : count)
   if (egg) picks.splice(Math.floor(rnd() * (picks.length + 1)), 0, pegasus)
   const groups = picks.map((m, i) => {
@@ -65,9 +86,9 @@ export function makeSky(rnd = Math.random) {
       egg: !!m.egg,
       stars: m.stars,
       lines: m.lines,
-      // Somewhere inside its cell, leaving a margin so groups stay apart.
-      x: (cell % COLS) * cw + 2 + rnd() * (cw - 9),
-      y: Math.floor(cell / COLS) * ch + 3 + rnd() * (ch - 18),
+      // Somewhere inside its cell, leaving a margin so groups stay apart. Crowded skies keep closer to the cell corner.
+      x: (cell % COLS) * cw + 1.5 + rnd() * (tight ? cw * 0.2 : cw - 9),
+      y: Math.floor(cell / COLS) * ch + 2.5 + rnd() * (tight ? ch * 0.12 : ch - 18),
       cx: Math.min(...xs) + w / 2,
       cy: Math.min(...ys) + h / 2,
       rot: Math.round((rnd() * 50 - 25) * 10) / 10,
@@ -75,6 +96,23 @@ export function makeSky(rnd = Math.random) {
       scale: Math.round((0.85 + rnd() * 0.35) * 100) / 100
     }
   })
-  const dust = Array.from({ length: 40 + Math.floor(rnd() * 16) }, () => [rnd() * 98 + 1, rnd() * 96 + 2, rnd() < 0.2 ? 3 : 2])
+  // Each constellation's footprint in pixels, a little generous for its tilt.
+  const boxes = groups.map((g) => {
+    const xs = g.stars.map((s) => s[0])
+    const ys = g.stars.map((s) => s[1])
+    const pad = 14
+    return { x0: (g.x / 100) * REF_W - pad, y0: (g.y / 100) * REF_H - pad, x1: (g.x / 100) * REF_W + (Math.max(...xs) + 6) * g.scale + pad, y1: (g.y / 100) * REF_H + (Math.max(...ys) + 6) * g.scale + pad }
+  })
+  const want = dMin + Math.floor(rnd() * dSpan)
+  const dust = []
+  for (let tries = 0; dust.length < want && tries < want * 40; tries++) {
+    const x = rnd() * 98 + 1
+    const y = rnd() * 96 + 2
+    const px = (x / 100) * REF_W
+    const py = (y / 100) * REF_H
+    if (boxes.some((b) => px > b.x0 - 8 && px < b.x1 + 8 && py > b.y0 - 8 && py < b.y1 + 8)) continue
+    if (dust.some((d) => Math.hypot(((d[0] - x) / 100) * REF_W, ((d[1] - y) / 100) * REF_H) < GAP)) continue
+    dust.push([x, y, rnd() < 0.2 ? 3 : 2])
+  }
   return { groups, dust }
 }

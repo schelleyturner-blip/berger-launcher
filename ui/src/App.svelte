@@ -110,6 +110,8 @@
     prefs.developer = !!s.developer
     prefs.dev_server = !!s.dev_server
     prefs.bg = s.bg_kind ?? 'stars'
+    prefs.starDensity = s.bg_star_density ?? 3
+    prefs.constDensity = s.bg_const_density ?? 3
     applyTheme(prefs.theme)
     applyAccent(s.accent)
     applyColors(s.colors_light, s.colors_dark)

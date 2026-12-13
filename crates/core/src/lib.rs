@@ -151,6 +151,8 @@ impl Core {
     /// Records with their pictures. Packs made before pictures were kept get them filled in here, in one request, then saved.
     pub async fn records_with_icons(&self, id: &str) -> Result<Vec<install::Record>> {
         let dir = self.instances.dir(id)?;
+        // A failed lookup just means no pictures this time. The list still works.
+        let _ = install::track_packs(&self.modrinth, &dir).await;
         let mut all = install::load(&dir);
         let missing: Vec<String> = all.iter().filter(|r| r.icon.is_none()).map(|r| r.project_id.clone()).collect::<std::collections::HashSet<_>>().into_iter().collect();
         if !missing.is_empty() {

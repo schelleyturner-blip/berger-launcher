@@ -1,7 +1,14 @@
 <script module>
-  import { makeSky } from './sky.js'
-  // Laid out once each time Berger starts, so the sky is new every launch but stays put while you use it.
-  const sky = makeSky()
+  import { makeSky, seeded, EGG_CHANCE } from './sky.js'
+  // Rolled once each time Berger starts, so the sky is new every launch but stays put while you use it.
+  // Pegasus is decided here, once, so moving the density sliders can never re-roll him.
+  const seed = Math.floor(Math.random() * 2147483646) + 1
+  const egg = Math.random() < EGG_CHANCE
+</script>
+
+<script>
+  import { prefs } from './store.svelte.js'
+  const sky = $derived(makeSky(seeded(seed), { stars: prefs.starDensity, consts: prefs.constDensity, egg }))
 </script>
 
 <svg class="sky" width="100%" height="100%" aria-hidden="true">

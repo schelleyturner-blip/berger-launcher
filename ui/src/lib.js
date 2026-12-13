@@ -8,7 +8,7 @@ const defaults = {
   client_id: '', show_snapshots: false, hide_curseforge: false, crash_reports: false, max_backups: 10, notify_mods: true,
   audit_offline: false, block_flagged: false, curseforge_proxy: '',
   sync_options: false, sync_servers: false, sync_resourcepacks: false, keep_tweaks: false, developer: false, dev_server: false, colors_light: {}, colors_dark: {}, animations: true,
-  bg_kind: 'stars', bg_style: 'dithered', bg_pixel: 'chunky', bg_contrast: 70, bg_veil: 55, bg_pixelate: false
+  bg_kind: 'stars', bg_style: 'dithered', bg_pixel: 'chunky', bg_contrast: 70, bg_veil: 55, bg_pixelate: false, bg_star_density: 3, bg_const_density: 3
 }
 const sample = {
   mod: [{ name: 'sodium-fabric-0.6.1.jar', size: 1200000, enabled: true, is_dir: false }, { name: 'lithium-fabric-0.14.3.jar', size: 800000, enabled: true, is_dir: false }, { name: 'mapview-1.4.0.jar', size: 300000, enabled: false, is_dir: false }, { name: 'shadyutils-1.0.jar', size: 96000, enabled: true, is_dir: false }, { name: 'custom-private-1.0.jar', size: 410000, enabled: true, is_dir: false }, { name: 'oldlib-0.9.jar', size: 52000, enabled: true, is_dir: false }],

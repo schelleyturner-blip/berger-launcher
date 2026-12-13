@@ -27,12 +27,12 @@ async fn run_hook(text: &str, dir: &Path) -> Result<()> {
 
 impl Core {
     pub async fn sign_in_start(&self) -> Result<auth::DeviceCode> {
-        auth::device_code(&self.http, &self.settings.get().client_id).await
+        auth::device_code(&self.http, self.settings.get().app_id()).await
     }
 
     /// Returns true once the person has approved the code and the account is saved.
     pub async fn sign_in_poll(&self, device_code: &str) -> Result<bool> {
-        match auth::poll(&self.http, &self.settings.get().client_id, device_code).await? {
+        match auth::poll(&self.http, self.settings.get().app_id(), device_code).await? {
             auth::Poll::Pending => Ok(false),
             auth::Poll::Done(a) => {
                 self.accounts.put(a)?;
@@ -44,7 +44,7 @@ impl Core {
     /// A signed-in account with a token that works right now.
     pub async fn fresh_account(&self, id: Option<&str>) -> Result<auth::Account> {
         let acct = self.accounts.get(id)?;
-        let fresh = match auth::refresh(&self.http, &self.settings.get().client_id, &acct).await {
+        let fresh = match auth::refresh(&self.http, self.settings.get().app_id(), &acct).await {
             Ok(f) => f,
             Err(e) => {
                 // Only Microsoft saying no counts. A dropped connection must not look like a lost sign-in.

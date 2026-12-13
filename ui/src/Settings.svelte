@@ -5,6 +5,7 @@
   import Toggle from './Toggle.svelte'
   import DataFolder from './DataFolder.svelte'
   import Reset from './Reset.svelte'
+  const roman = ['I', 'II', 'III', 'IV', 'V']
   import Memory from './Memory.svelte'
   import Jvm from './Jvm.svelte'
   import JavaPick from './JavaPick.svelte'
@@ -73,6 +74,8 @@
     if ('colors_light' in patch || 'colors_dark' in patch) applyColors(cfg.colors_light, cfg.colors_dark)
     if ('animations' in patch) applyMotion(cfg.animations)
     if ('bg_kind' in patch) prefs.bg = cfg.bg_kind
+    if ('bg_star_density' in patch) prefs.starDensity = cfg.bg_star_density
+    if ('bg_const_density' in patch) prefs.constDensity = cfg.bg_const_density
     if (Object.keys(patch).some((k) => k.startsWith('bg_'))) setWall(cfg, picture)
     if ('notify_mods' in patch || 'check_updates' in patch) renotify = true
     clearTimeout(timer)
@@ -131,7 +134,7 @@
     <div class="card sec">
       <h2>Background</h2>
       <div class="field col">
-        <div><div class="name">Look<Reset label="background" keys={['bg_kind', 'bg_style', 'bg_pixel', 'bg_contrast', 'bg_veil', 'bg_pixelate']} {cfg} {defaults} onreset={set} /></div><div class="hint">Behind the main part of the window. The top bar and the side bar stay solid, and cards stay solid on top of it.</div></div>
+        <div><div class="name">Look<Reset label="background" keys={['bg_kind', 'bg_style', 'bg_pixel', 'bg_contrast', 'bg_veil', 'bg_pixelate', 'bg_star_density', 'bg_const_density']} {cfg} {defaults} onreset={set} /></div><div class="hint">Behind the main part of the window. The top bar and the side bar stay solid, and cards stay solid on top of it.</div></div>
         <div class="seg2" role="radiogroup" aria-label="Background look">
           {#each kinds as [k, t]}<button role="radio" aria-checked={cfg.bg_kind === k} class:on={cfg.bg_kind === k} onclick={() => set({ bg_kind: k })}>{t}</button>{/each}
         </div>
@@ -140,6 +143,17 @@
         </div>
       </div>
       {#if cfg.bg_kind === 'stars'}<div class="muted" style="font-size:13px">Faint old constellations behind the page. The sky is laid out again every time you open Berger, with different constellations in different places. Cards sit solid on top, so the stars only show in the gaps. Keep an eye out for a winged horse.</div>{/if}
+      {#if cfg.bg_kind === 'stars'}
+        {#each [['bg_star_density', 'Lone stars', 'How many small stars are scattered around. III is the classic sky.'], ['bg_const_density', 'Constellations', 'How many constellations there are. The winged horse is just as rare at every density.']] as [key, name, hint]}
+          <div class="field">
+            <div><div class="name">{name}<Reset label={name.toLowerCase()} keys={[key]} {cfg} {defaults} onreset={set} /></div><div class="hint">{hint}</div></div>
+            <div class="dens">
+              <input type="range" min="1" max="5" step="1" value={cfg[key]} aria-label="{name} density" aria-valuetext={roman[cfg[key] - 1]} oninput={(e) => set({ [key]: +e.currentTarget.value })} />
+              <div class="ticks" aria-hidden="true">{#each roman as r, n}<span class:on={cfg[key] === n + 1}>{r}</span>{/each}</div>
+            </div>
+          </div>
+        {/each}
+      {/if}
       {#if cfg.bg_kind === 'gradient'}
         <div class="field">
           <div><div class="name">Style</div><div class="hint">Dithered scatters the pixels for a soft fade. Bands are clean stripes.</div></div>
@@ -385,10 +399,12 @@
         <button class={newer ? 'btn primary' : 'btn'} onclick={() => (ui.appUpdate = true)}>{newer ? 'Update now' : 'Check for updates'}</button>
       </div>
       <DataFolder current={sys.data_dir} />
-      <div class="field">
-        <div><div class="name">Microsoft app ID</div><div class="hint">Sign-in needs an app registered at Azure and approved by Mojang. Paste its Application (client) ID here. Berger never borrows another launcher's ID.</div></div>
-        <input class="in" style="width:280px" placeholder="00000000-0000-0000-0000-000000000000" value={cfg.client_id} oninput={(e) => set({ client_id: e.currentTarget.value.trim() })} aria-label="Microsoft app ID" />
-      </div>
+      {#if prefs.developer}
+        <div class="field">
+          <div><div class="name">Microsoft app ID override<Reset label="Microsoft app ID" keys={['client_id']} {cfg} {defaults} onreset={set} /></div><div class="hint">Berger signs in with its own app ID already. Only paste another one here if you built your own launcher registration. Leave it empty to use the built-in one.</div></div>
+          <input class="in" style="width:280px" placeholder="Built in" value={cfg.client_id} oninput={(e) => set({ client_id: e.currentTarget.value.trim() })} aria-label="Microsoft app ID override" />
+        </div>
+      {/if}
       <div class="field">
         <div><div class="name">Show snapshots<Reset label="show snapshots" keys={['show_snapshots']} {cfg} {defaults} onreset={set} /></div><div class="hint">Adds snapshots and pre-releases to the version list when you make a pack.</div></div>
         <Toggle on={cfg.show_snapshots} label="Show snapshots" onchange={(v) => set({ show_snapshots: v })} />
@@ -429,6 +445,10 @@
   .wallprev.solid{background:var(--bg-base)}
   .wallprev .pc{position:absolute;left:12px;top:12px;width:42%;height:36px;border:1px solid var(--line);border-radius:var(--r-panel);background:var(--bg-raised)}
   .wallprev .pc.s{left:auto;right:12px;top:auto;bottom:12px;width:30%;height:28px}
+  .dens{width:210px;flex-shrink:0}
+  .dens input{width:100%;accent-color:var(--accent);margin:0}
+  .ticks{display:flex;justify-content:space-between;padding:0 2px;margin-top:2px;font-size:12px;color:var(--text-3)}
+  .ticks .on{color:var(--text-1);font-weight:600}
   .seg2{display:flex;flex-shrink:0;border:1px solid var(--line-strong);border-radius:var(--r-ctl);overflow:hidden}
   .seg2 button{height:28px;padding:0 12px;white-space:nowrap;background:none;border:0;color:var(--text-2)}
   .seg2 button+button{border-left:1px solid var(--line-strong)}

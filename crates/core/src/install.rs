@@ -1,7 +1,7 @@
 //! Installing a Modrinth project into a pack, along with the mods it requires.
 use crate::{content::Kind, download::{self, File}, instance::Instance, modrinth::{Dependency, Modrinth, Version}, Error, Result};
 use serde::{Deserialize, Serialize};
-use std::{collections::{HashSet, VecDeque}, fs, path::Path};
+use std::{collections::{HashMap, HashSet, VecDeque}, fs, path::Path};
 
 /// What we installed and where it came from, saved as `installed.json` in the pack.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -214,6 +214,63 @@ pub async fn track_jars(mr: &Modrinth, dir: &Path, files: &[String]) -> Result<V
     Ok(added)
 }
 
+/// Resource packs and shaders that came without a record (dropped in by hand, or from a modpack): ask Modrinth who they are,
+/// so they get a title and a picture. Files Modrinth does not know are remembered, so they are not read again every time.
+/// Returns true when something was added.
+pub async fn track_packs(mr: &Modrinth, dir: &Path) -> Result<bool> {
+    const BIGGEST: u64 = 300 * 1024 * 1024;
+    let cache_path = dir.join("unknown-packs.json");
+    let mut unknown: HashSet<String> = fs::read(&cache_path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    let mut records = load(dir);
+    let mut want: Vec<(Kind, String, String, String)> = vec![]; // kind, file, cache key, sha1
+    for kind in [Kind::ResourcePack, Kind::ShaderPack] {
+        let Ok(rd) = fs::read_dir(dir.join(kind.dir())) else { continue };
+        for e in rd.flatten() {
+            let Ok(meta) = e.metadata() else { continue };
+            let name = e.file_name().to_string_lossy().into_owned();
+            let file = name.strip_suffix(".disabled").unwrap_or(&name).to_owned();
+            let key = format!("{}:{}:{}", kind.dir(), name, meta.len());
+            if !meta.is_file() || meta.len() > BIGGEST || unknown.contains(&key) || records.iter().any(|r| r.kind == kind && r.file == file) {
+                continue;
+            }
+            if let Some(h) = sha1_file(&e.path()) {
+                want.push((kind, file, key, h));
+            }
+        }
+    }
+    if want.is_empty() {
+        return Ok(false);
+    }
+    let found = mr.by_hashes(&want.iter().map(|(_, _, _, h)| h.clone()).collect::<Vec<_>>()).await?;
+    let ids: Vec<String> = found.values().map(|v| v.project_id.clone()).collect::<HashSet<_>>().into_iter().collect();
+    let mut infos = HashMap::new();
+    for part in ids.chunks(100) {
+        for p in mr.projects(part).await.unwrap_or_default() {
+            infos.insert(p.id.clone(), p);
+        }
+    }
+    let mut added = false;
+    for (kind, file, key, hash) in want {
+        let Some(v) = found.get(&hash) else {
+            unknown.insert(key);
+            continue;
+        };
+        if records.iter().any(|r| r.project_id == v.project_id) {
+            continue;
+        }
+        let info = infos.get(&v.project_id);
+        let title = info.map(|p| p.title.clone()).unwrap_or_else(|| file.clone());
+        let icon = info.and_then(|p| icon_of(&p.icon_url));
+        records.push(Record { project_id: v.project_id.clone(), version_id: v.id.clone(), title, version_number: v.version_number.clone(), file, kind, icon });
+        added = true;
+    }
+    if added {
+        save(dir, &records)?;
+    }
+    let _ = fs::write(&cache_path, serde_json::to_vec(&unknown)?);
+    Ok(added)
+}
+
 /// A mod that has a newer version for this pack.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Update {
@@ -231,13 +288,34 @@ pub async fn check_updates(mr: &Modrinth, inst: &Instance, dir: &Path) -> Result
         return Ok(vec![]);
     }
     let found = mr.latest_for_hashes(&tracked.iter().map(|(_, h)| h.clone()).collect::<Vec<_>>(), "sha1", std::slice::from_ref(&inst.loader), &inst.mc_version).await?;
+    // What is installed now, so an older or lesser build is never offered as an "update". If this lookup fails the plain check still runs.
+    let installed: HashMap<String, Version> = mr.versions_by_ids(&tracked.iter().map(|(r, _)| r.version_id.clone()).collect::<Vec<_>>()).await.unwrap_or_default().into_iter().map(|v| (v.id.clone(), v)).collect();
     Ok(tracked
         .into_iter()
         .filter_map(|(r, h)| {
             let v = found.get(&h)?;
-            (v.id != r.version_id).then(|| Update { project_id: r.project_id, title: r.title, from: r.version_number, to: v.version_number.clone(), version_id: v.id.clone(), version_type: v.version_type.clone() })
+            (v.id != r.version_id && is_real_update(installed.get(&r.version_id), v, &inst.mc_version, &inst.loader)).then(|| Update { project_id: r.project_id, title: r.title, from: r.version_number, to: v.version_number.clone(), version_id: v.id.clone(), version_type: v.version_type.clone() })
         })
         .collect())
+}
+
+/// An update only counts when it is built for this pack's own Minecraft version and loader, is newer than what is installed,
+/// and is not a beta or alpha for someone running a release. Moving to a newer Minecraft is the Upgrade Center's job, never this.
+pub fn is_real_update(installed: Option<&Version>, candidate: &Version, mc_version: &str, loader: &str) -> bool {
+    if !candidate.game_versions.iter().any(|g| g == mc_version) || !candidate.loaders.iter().any(|l| l == loader) {
+        return false;
+    }
+    let Some(now) = installed else { return true };
+    let rank = |t: &str| match t {
+        "release" => 2,
+        "beta" => 1,
+        _ => 0,
+    };
+    if rank(&candidate.version_type) < rank(&now.version_type) {
+        return false;
+    }
+    // Both are ISO dates, so text order is time order. An empty date on either side cannot prove "newer", so it is left to the id check.
+    now.date_published.is_empty() || candidate.date_published.is_empty() || candidate.date_published > now.date_published
 }
 
 /// Install one exact version of a project, replacing whatever version of it the pack has. Used for updates and for picking an older version.
@@ -294,6 +372,33 @@ mod tests {
     }
 
     use super::*;
+
+    fn built(kind: &str, date: &str, mc: &[&str], loaders: &[&str]) -> Version {
+        let mut v = ver("x", kind, &[]);
+        v.date_published = date.into();
+        v.game_versions = mc.iter().map(|s| (*s).into()).collect();
+        v.loaders = loaders.iter().map(|s| (*s).into()).collect();
+        v
+    }
+
+    #[test]
+    fn an_update_must_fit_this_pack_and_be_newer() {
+        let now = built("release", "2026-05-01T00:00:00Z", &["26.3"], &["fabric"]);
+        let fine = built("release", "2026-06-01T00:00:00Z", &["26.3"], &["fabric"]);
+        assert!(is_real_update(Some(&now), &fine, "26.3", "fabric"));
+        // A different Minecraft version or loader is never an update for this pack.
+        assert!(!is_real_update(Some(&now), &built("release", "2026-06-01T00:00:00Z", &["26.4"], &["fabric"]), "26.3", "fabric"));
+        assert!(!is_real_update(Some(&now), &built("release", "2026-06-01T00:00:00Z", &["26.3"], &["forge"]), "26.3", "fabric"));
+        // Older than what is installed, or a beta for someone on a release.
+        assert!(!is_real_update(Some(&now), &built("release", "2026-04-01T00:00:00Z", &["26.3"], &["fabric"]), "26.3", "fabric"));
+        assert!(!is_real_update(Some(&now), &built("beta", "2026-06-01T00:00:00Z", &["26.3"], &["fabric"]), "26.3", "fabric"));
+        // Someone already on a beta can be offered a newer beta, and a release.
+        let beta = built("beta", "2026-05-01T00:00:00Z", &["26.3"], &["fabric"]);
+        assert!(is_real_update(Some(&beta), &built("beta", "2026-06-01T00:00:00Z", &["26.3"], &["fabric"]), "26.3", "fabric"));
+        assert!(is_real_update(Some(&beta), &fine, "26.3", "fabric"));
+        // With nothing known about the installed file, a fitting version still counts.
+        assert!(is_real_update(None, &fine, "26.3", "fabric"));
+    }
 
     fn ver(id: &str, kind: &str, deps: &[(&str, &str)]) -> Version {
         Version {

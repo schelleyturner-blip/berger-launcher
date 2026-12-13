@@ -1,4 +1,5 @@
 <script>
+  import Confirm from './Confirm.svelte'
   import { call, onDrop, loaderLabel, kinds, fmtSize, fmtTime, trustMeta, trustText } from './lib.js'
   import { installs, games, say, play, ui, setBar, activeAccount } from './store.svelte.js'
   import Cover from './Cover.svelte'
@@ -18,7 +19,7 @@
   import ShareDialog from './ShareDialog.svelte'
   import Icon from './Icon.svelte'
 
-  let { pack, onbrowse, onupgrade, onaccount, onopen, onrefresh } = $props()
+  let { pack, onbrowse, onupgrade, onaccount, onopen, onrefresh, ondeleted } = $props()
   let shareOpen = $state(false)
 
   let tab = $state('mod')
@@ -58,6 +59,18 @@
   const running = $derived(games.running[pack.id])
   const ready = $derived(pack.ready || prog?.state === 'done')
   const tabs = [...kinds, ['backups', 'Backups'], ['files', 'Files'], ['logs', 'Logs'], ['health', 'Health'], ['settings', 'Settings']]
+  let deleting = $state(false)
+  let deleteBusy = $state(false)
+  async function deleteIt() {
+    deleteBusy = true
+    try {
+      await call('delete_instance', { id: pack.id })
+      deleting = false
+      say(`${pack.name} was deleted.`)
+      ondeleted?.()
+    } catch (e) { say(String(e), true) }
+    deleteBusy = false
+  }
   const content = ['mod', 'resourcepack', 'shaderpack', 'world']
   const empty = { mod: 'No mods yet.', resourcepack: 'No resource packs yet.', shaderpack: 'No shader packs yet.', world: 'No worlds yet.' }
   // Worlds and saved servers for the Worlds tab, so each can be opened straight from here.
@@ -278,7 +291,16 @@
 
   <div class="tabs">
     {#each tabs as [k, label]}<button class:on={tab === k} onclick={() => (tab = k)}>{label}</button>{/each}
+    <button class="trash" title={running ? 'Close the game first' : 'Delete this instance'} aria-label="Delete instance" disabled={!!running} onclick={() => (deleting = true)}>
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg>
+    </button>
   </div>
+
+  {#if deleting}
+    <Confirm title="Delete {pack.name}?" confirmLabel="Delete" danger busy={deleteBusy} oncancel={() => (deleting = false)} onconfirm={deleteIt}>
+      <p>Are you sure you want to delete this instance? Everything in it goes: mods, worlds, screenshots, settings and backups. This cannot be undone.</p>
+    </Confirm>
+  {/if}
 
   {#if content.includes(tab)}
     {#if items.length === 0}
@@ -417,4 +439,7 @@
   .cl{margin:0;padding:10px;background:var(--bg-sidebar);border-radius:6px;font-size:12px;white-space:pre-wrap;max-height:160px;overflow:auto}
   .link{background:none;border:0;padding:0;color:var(--text-1);text-decoration:underline;font-size:12px}
   .overlay{position:fixed;inset:0;left:240px;background:color-mix(in srgb,var(--bg-base) 88%,transparent);border:2px dashed var(--accent);display:flex;align-items:center;justify-content:center;text-align:center;font-size:18px;z-index:40;pointer-events:none}
+  .tabs .trash{margin-left:auto;color:var(--bad);padding:0 0 9px}
+  .tabs .trash:hover{color:var(--bad);opacity:.8}
+  .tabs .trash:disabled{opacity:.35}
 </style>

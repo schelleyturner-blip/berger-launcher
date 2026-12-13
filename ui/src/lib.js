@@ -249,6 +249,14 @@ const mock = {
   data_move_cancel: () => { if (typeof window !== 'undefined') window.__cancelled = true; return true },
   data_delete_old: () => 31400000000,
   restart_app: () => null,
+  storage_status: () => (typeof window !== 'undefined' && window.__mockStorage) || { needed: false, missing: null, default_dir: 'C:\\Users\\you\\AppData\\Roaming\\berger-launcher' },
+  storage_drives: () => [
+    { name: 'Windows', mount: 'C:\\', free: 38e9, total: 237e9, removable: false, suggested: 'C:\\Berger Launcher' },
+    { name: 'Games', mount: 'D:\\', free: 612e9, total: 931e9, removable: false, suggested: 'D:\\Berger Launcher' },
+    { name: 'USB Drive', mount: 'E:\\', free: 58e9, total: 119e9, removable: true, suggested: 'E:\\Berger Launcher' }
+  ],
+  storage_choose: () => null,
+  storage_forget: () => null,
   list_places: () => ({
     worlds: [{ name: 'New World', modified: 1765000000 }],
     servers: typeof window !== 'undefined' && window.__noServers ? [] : [{ name: 'Friends SMP', address: 'play.friends.example:25570' }, { name: 'Hypixel', address: 'mc.hypixel.net' }],

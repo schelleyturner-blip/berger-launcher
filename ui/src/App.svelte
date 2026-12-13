@@ -16,12 +16,16 @@
   import Notifications from './Notifications.svelte'
   import Skins from './Skins.svelte'
   import AppUpdate from './AppUpdate.svelte'
+  import StorageGate from './StorageGate.svelte'
   import { setWall } from './wall.js'
   import Sky from './Sky.svelte'
   import { call, applyAccent, applyTheme, applyColors, applyMotion, resolveTheme, fmtBytes, loaderLabel } from './lib.js'
   import { toast, notes, bar, shell, prefs, packStatus, loadShell, checkUpdates, ui, watchInstalls, watchGames, loadAccounts, activeAccount } from './store.svelte.js'
 
   let screen = $state('home')
+  // The very first run, or a missing drive, is dealt with before anything else is shown.
+  let gate = $state(null)
+  call('storage_status').then((s) => { if (s && (s.needed || s.missing)) gate = s }).catch(() => {})
   let pack = $state(null)
   let packs = $state([])
   let palette = $state(false)
@@ -45,6 +49,7 @@
   const openUpgrade = (p) => { pack = p; screen = 'upgrade' }
   // The new pack from an upgrade is not in the list yet, so reload the list before opening it.
   const openNew = async (id) => { packs = (await call('list_instances').catch(() => packs)) ?? packs; openById(id) }
+  const afterDelete = async () => { await refresh(); pack = null; screen = 'home' }
   const openBrowse = (p) => { pack = p; screen = 'browse' }
   const openById = (id) => { const p = packs.find((x) => x.id === id); if (p) openPack(p) }
   // Upgrade Center and Browse work on one pack. With none chosen yet, take the first.
@@ -258,12 +263,13 @@
       {:else if screen === 'browse'}{#key pack?.id}<Browse {pack} {packs} onhome={() => (screen = 'home')} onpick={(id) => (pack = packs.find((p) => p.id === id) ?? pack)} />{/key}
       {:else if screen === 'settings'}<Settings />
       {:else if pack}
-        {#if screen === 'pack'}{#key pack.id}<Pack {pack} onbrowse={openBrowse} onupgrade={openUpgrade} onaccount={() => (screen = 'accounts')} onopen={openPack} onrefresh={refresh} />{/key}
+        {#if screen === 'pack'}{#key pack.id}<Pack {pack} onbrowse={openBrowse} onupgrade={openUpgrade} onaccount={() => (screen = 'accounts')} onopen={openPack} onrefresh={refresh} ondeleted={afterDelete} />{/key}
         {:else}{#key pack.id}<Upgrade {pack} onback={() => openPack(pack)} onopen={openNew} />{/key}{/if}
       {/if}
     </main>
   </div>
   {#if palette}<Palette {packs} screens={nav.filter((n) => n[0] !== 'upgrade').concat([['accounts', 'Accounts']])} onpick={go} onclose={() => (palette = false)} />{/if}
+  {#if gate}<StorageGate status={gate} onclose={() => (gate = null)} />{/if}
   {#if ui.appUpdate}<AppUpdate onclose={() => (ui.appUpdate = false)} />{/if}
   {#if toast.text}<div class="toast" role="status">{toast.text}</div>{/if}
 </div>

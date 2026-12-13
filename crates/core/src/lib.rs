@@ -651,6 +651,14 @@ impl Core {
         appupdate::latest(&self.http, env!("CARGO_PKG_VERSION")).await.ok().flatten()
     }
 
+    /// Deletes a pack and everything in it, worlds included. Refused while its game is running.
+    pub fn delete_instance(&self, id: &str) -> Result<()> {
+        if self.running.lock().unwrap().contains_key(id) {
+            return Err(Error::Other("Close the game first, then delete this pack.".into()));
+        }
+        self.instances.delete(id)
+    }
+
     pub fn root(&self) -> &Path {
         &self.dirs.root
     }

@@ -19,6 +19,9 @@
   let old = $state(null) // [path, bytes] left behind by an earlier move
   let deleting = $state(null) // true while the delete dialog is open
   let busyDelete = $state(false)
+  let drives = $state([])
+  call('storage_drives').then((d) => (drives = d ?? [])).catch(() => {})
+  function pickDrive(d) { dest = d.suggested; look() }
   let seq = 0
 
   const pct = $derived(progress?.total ? Math.min(100, Math.round((progress.done / progress.total) * 100)) : 0)
@@ -104,6 +107,15 @@
       </div>
       <button class="btn" disabled={stopping} onclick={stop}>{stopping ? 'Stopping…' : 'Cancel'}</button>
     {:else}
+      <div class="risk" role="note"><b>Moving is very risky.</b> It can corrupt your instances if the move is interrupted or the drive fails. Berger copies and checks everything and never touches the old folder, but back up anything you cannot lose first. Close the game before you start.</div>
+      {#if drives.length}
+        <div class="fld">
+          <span class="lbl">Drives</span>
+          <div class="chips">
+            {#each drives as d (d.mount)}<button class="chip" class:on={dest === d.suggested} onclick={() => pickDrive(d)}>{d.mount} <span class="tnum">{fmtBytes(d.free)} free</span>{d.removable ? ' (removable)' : ''}</button>{/each}
+          </div>
+        </div>
+      {/if}
       <div class="fld">
         <label for="df-dest">New folder</label>
         <input id="df-dest" class="in mono" placeholder="D:\Games\Berger Launcher" bind:value={dest} oninput={typed} onkeydown={(e) => e.key === 'Enter' && look()} />
@@ -128,6 +140,7 @@
       <li>The old folder is not changed or deleted.</li>
       <li>If anything does not match, or you cancel, the new folder is removed and nothing changes.</li>
       <li>When it is done, Berger asks you to restart.</li>
+      <li>It is still risky. If the drive is unplugged or fails later, your instances on it can be lost or corrupted.</li>
     </ul>
   </Confirm>
 {/if}
@@ -145,6 +158,10 @@
   .fld label{font-size:12px;color:var(--text-2)}
   .fld input{width:100%;max-width:460px}
   .small{font-size:12px}
+  .risk{padding:10px 12px;border:1px solid var(--bad);border-radius:var(--r-ctl);font-size:12px;color:var(--text-2)}
+  .risk b{color:var(--bad)}
+  .lbl{font-size:12px;color:var(--text-2)}
+  .chips{display:flex;gap:6px;flex-wrap:wrap}
   .err{color:var(--bad)}
   .lead{font-weight:500;margin-bottom:6px}
   .note{display:flex;flex-direction:column;gap:6px;padding:12px 0;border-bottom:1px solid var(--line-faint);font-size:13px}

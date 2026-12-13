@@ -22,7 +22,7 @@ use berger_core::{
     datamove, framecost, upgrade, Core, PackUpdates,
 };
 use serde::Serialize;
-use std::{path::PathBuf, sync::Arc};
+use std::{path::{Path, PathBuf}, sync::Arc};
 use tauri_plugin_updater::UpdaterExt;
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -116,7 +116,7 @@ fn set_favorite(core: Shared, id: String, favorite: bool) -> Res<()> {
 
 #[tauri::command]
 fn delete_instance(core: Shared, id: String) -> Res<()> {
-    core.instances.delete(&id).map_err(s)
+    core.delete_instance(&id).map_err(s)
 }
 
 #[tauri::command]
@@ -445,6 +445,29 @@ async fn data_old_folder() -> Option<(String, u64)> {
 async fn data_delete_old(core: Shared<'_>) -> Res<u64> {
     let c = core.inner().clone();
     tauri::async_runtime::spawn_blocking(move || datamove::delete_previous(&c)).await.map_err(s)?.map_err(s)
+}
+
+/// First run and unplugged-drive checks. They do not need the core, because the core may be running in the wrong place.
+#[tauri::command]
+fn storage_status() -> datamove::Setup {
+    datamove::setup()
+}
+
+#[tauri::command]
+async fn storage_drives() -> Vec<datamove::Drive> {
+    tauri::async_runtime::spawn_blocking(datamove::drives).await.unwrap_or_default()
+}
+
+/// First run: keep everything on this folder from now on (or the default place when none is given). Restart afterwards.
+#[tauri::command]
+fn storage_choose(dest: Option<String>) -> Res<()> {
+    datamove::choose(dest.as_deref().map(Path::new)).map_err(s)
+}
+
+/// The drive with the data is not there and the person chose to start over in the default place.
+#[tauri::command]
+fn storage_forget() -> Res<()> {
+    datamove::forget().map_err(s)
 }
 
 /// Starts Berger again so it opens the new data folder.
@@ -1111,6 +1134,10 @@ fn main() {
             upgrade_report,
             upgrade_test_launch,
             export_upgrade_plan,
+            storage_status,
+            storage_drives,
+            storage_choose,
+            storage_forget,
             data_move_preview,
             data_move_run,
             data_move_cancel,

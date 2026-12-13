@@ -326,6 +326,126 @@ pub fn delete_previous(core: &Core) -> Result<u64> {
     delete_previous_at(core, &crate::default_data_dir())
 }
 
+// ---- First run and missing drives ----
+
+/// Written once the person has seen the "where should Berger keep your games" question, so it is asked only once.
+pub const SETUP_MARK: &str = "storage-setup-done";
+
+/// One drive the person could keep Berger's data on.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Drive {
+    pub name: String,
+    pub mount: String,
+    pub free: u64,
+    pub total: u64,
+    pub removable: bool,
+    /// The folder Berger would use there.
+    pub suggested: String,
+}
+
+/// The drives worth offering: big enough to matter, and not the system's own odd mounts.
+pub fn drives() -> Vec<Drive> {
+    let disks = sysinfo::Disks::new_with_refreshed_list();
+    let mut out: Vec<Drive> = vec![];
+    for d in disks.list() {
+        let mount = d.mount_point().to_path_buf();
+        let m = mount.to_string_lossy().into_owned();
+        let skip = !cfg!(windows) && (m == "/" || ["/boot", "/snap", "/run", "/sys", "/proc", "/dev", "/var", "/usr", "/etc", "/tmp"].iter().any(|p| m.starts_with(p)));
+        if skip || d.total_space() < 8_000_000_000 || out.iter().any(|o| o.mount == m) {
+            continue;
+        }
+        out.push(Drive {
+            name: d.name().to_string_lossy().into_owned(),
+            suggested: mount.join("Berger Launcher").to_string_lossy().into_owned(),
+            mount: m,
+            free: d.available_space(),
+            total: d.total_space(),
+            removable: d.is_removable(),
+        });
+    }
+    out.sort_by(|a, b| a.mount.cmp(&b.mount));
+    out
+}
+
+/// Where things stand at start: is this the very first run, and is the folder the pointer names missing (an unplugged drive).
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Setup {
+    pub needed: bool,
+    pub missing: Option<String>,
+    pub default_dir: String,
+}
+
+fn has_data(base: &Path) -> bool {
+    base.join("settings.json").exists() || fs::read_dir(base.join("profiles")).map(|d| d.flatten().next().is_some()).unwrap_or(false) || base.join("accounts.json").exists()
+}
+
+pub fn setup_at(base: &Path) -> Setup {
+    let ptr = read_pointer(base);
+    let missing = ptr.path.filter(|p| !Path::new(p).is_dir());
+    let mut needed = !base.join(SETUP_MARK).exists() && !base.join(POINTER).exists() && !has_data(base);
+    // Someone who already had Berger is never asked. Remember that, so a later empty folder does not ask either.
+    if !needed && !base.join(SETUP_MARK).exists() {
+        let _ = fs::create_dir_all(base).and_then(|_| fs::write(base.join(SETUP_MARK), b"1"));
+    }
+    if missing.is_some() {
+        needed = false;
+    }
+    Setup { needed, missing, default_dir: base.to_string_lossy().into_owned() }
+}
+
+/// First run: use `dest` for everything from now on (or the default place if `dest` is None). The data folder is
+/// brand new, so nothing is copied. Berger has to restart to start using it.
+pub fn choose_at(base: &Path, dest: Option<&Path>) -> Result<()> {
+    fs::create_dir_all(base)?;
+    if let Some(dest) = dest {
+        if !dest.is_absolute() || dest.parent().is_none() {
+            return Err(Error::Other("Pick a folder, not just a drive. Berger makes its own folder inside the drive.".into()));
+        }
+        if dest.is_file() {
+            return Err(Error::Other("That path is a file, not a folder.".into()));
+        }
+        if dest != base && !is_empty_dir(dest) {
+            return Err(Error::Other("That folder is not empty. Pick a new or empty folder so nothing gets mixed together.".into()));
+        }
+        fs::create_dir_all(dest).map_err(|e| Error::Other(format!("Berger could not make that folder: {e}")))?;
+        let probe = dest.join(".berger-write-test");
+        fs::write(&probe, b"ok").map_err(|e| Error::Other(format!("Berger cannot write there: {e}")))?;
+        let _ = fs::remove_file(&probe);
+        if let Some(free) = crate::upgrade::run::free_bytes(dest) {
+            if free < 2_000_000_000 {
+                return Err(Error::Other(format!("Only {:.1} GB is free there. Berger needs at least 2 GB to start, and games need much more.", free as f64 / 1e9)));
+            }
+        }
+        if dest != base {
+            let part = base.join(format!("{POINTER}.part"));
+            fs::write(&part, serde_json::to_vec_pretty(&Pointer { path: Some(dest.to_string_lossy().into_owned()), previous: None })?)?;
+            fsx::place(&part, &base.join(POINTER))?;
+        }
+    }
+    fs::write(base.join(SETUP_MARK), b"1")?;
+    Ok(())
+}
+
+/// The drive with the data is gone and the person chose to start over in the default place. The data on that
+/// drive is not touched, and comes back if they move to it again later.
+pub fn forget_at(base: &Path) -> Result<()> {
+    let part = base.join(format!("{POINTER}.part"));
+    fs::write(&part, serde_json::to_vec_pretty(&Pointer { path: None, previous: None })?)?;
+    fsx::place(&part, &base.join(POINTER))?;
+    fs::write(base.join(SETUP_MARK), b"1")?;
+    Ok(())
+}
+
+pub fn setup() -> Setup {
+    setup_at(&crate::default_data_dir())
+}
+pub fn choose(dest: Option<&Path>) -> Result<()> {
+    choose_at(&crate::default_data_dir(), dest)
+}
+pub fn forget() -> Result<()> {
+    forget_at(&crate::default_data_dir())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -493,5 +613,77 @@ mod tests {
         assert!(same_file(&d.join("a"), &d.join("c")));
         assert!(!same_file(&d.join("a"), &d.join("b")), "same size, different content");
         assert!(!same_file(&d.join("a"), &d.join("missing")));
+    }
+
+    #[test]
+    fn first_run_is_asked_once_and_never_of_someone_who_already_has_data() {
+        let base = tmp("setup").join("default");
+        fs::create_dir_all(&base).unwrap();
+        let s = setup_at(&base);
+        assert!(s.needed && s.missing.is_none());
+        // Asking does not use up the question. Answering does.
+        assert!(setup_at(&base).needed);
+        choose_at(&base, None).unwrap();
+        assert!(!setup_at(&base).needed);
+
+        // Someone with packs or settings already is never asked, and that is remembered.
+        let old = tmp("setup-old").join("default");
+        fs::create_dir_all(old.join("profiles/a")).unwrap();
+        assert!(!setup_at(&old).needed);
+        assert!(old.join(SETUP_MARK).exists());
+    }
+
+    #[test]
+    fn choosing_a_drive_points_berger_at_it_and_refuses_bad_places() {
+        let root = tmp("choose");
+        let base = root.join("default");
+        let dest = root.join("big").join("Berger Launcher");
+        choose_at(&base, Some(&dest)).unwrap();
+        assert_eq!(location(&base), dest);
+        assert!(dest.is_dir() && !setup_at(&base).needed);
+
+        // Not a whole-drive root, not a file, not a folder with things in it.
+        let other = tmp("choose2").join("default");
+        assert!(choose_at(&other, Some(Path::new("/"))).is_err());
+        let full = root.join("full");
+        fs::create_dir_all(&full).unwrap();
+        fs::write(full.join("x.txt"), b"x").unwrap();
+        assert!(choose_at(&other, Some(&full)).is_err());
+        assert!(choose_at(&other, Some(Path::new("relative/path"))).is_err());
+        assert!(!other.join(POINTER).exists(), "a refused choice changes nothing");
+    }
+
+    #[test]
+    fn an_unplugged_drive_is_reported_not_silently_replaced() {
+        let root = tmp("gone");
+        let base = root.join("default");
+        let dest = root.join("usb").join("Berger Launcher");
+        choose_at(&base, Some(&dest)).unwrap();
+        fs::remove_dir_all(root.join("usb")).unwrap();
+        let s = setup_at(&base);
+        assert_eq!(s.missing.as_deref(), Some(dest.to_string_lossy().as_ref()));
+        assert!(!s.needed);
+        // The drive comes back: all is well again.
+        fs::create_dir_all(&dest).unwrap();
+        assert!(setup_at(&base).missing.is_none());
+        // Or they start over in the default place: the pointer is cleared, the other drive is not touched.
+        fs::remove_dir_all(&dest).unwrap();
+        forget_at(&base).unwrap();
+        assert!(setup_at(&base).missing.is_none());
+        assert_eq!(location(&base), base);
+    }
+
+    #[test]
+    fn the_drive_list_has_only_sensible_entries() {
+        for d in drives() {
+            assert!(d.total >= 8_000_000_000 && d.suggested.ends_with("Berger Launcher"));
+        }
+    }
+
+    #[test]
+    fn starting_berger_in_an_empty_folder_does_not_use_up_the_first_run_question() {
+        let base = tmp("fresh-core").join("default");
+        let _core = Core::at(base.clone()).unwrap();
+        assert!(setup_at(&base).needed, "files {:?}", fs::read_dir(&base).unwrap().flatten().map(|e| e.file_name()).collect::<Vec<_>>());
     }
 }

@@ -51,6 +51,8 @@ struct InstallEvent {
 enum Job {
     Game,
     Mrpack(PathBuf),
+    /// A modpack downloaded from Modrinth. Its file is Berger's own temp copy, so it is deleted afterwards.
+    Modpack(PathBuf),
     Import(PathBuf),
     Share(String),
 }
@@ -66,6 +68,11 @@ fn start_install(app: AppHandle, core: Arc<Core>, id: String, job: Job) {
         });
         let result = match &job {
             Job::Mrpack(path) => core.finish_mrpack(&id, path, &report).await,
+            Job::Modpack(path) => {
+                let r = core.finish_mrpack(&id, path, &report).await;
+                let _ = std::fs::remove_file(path);
+                r
+            }
             Job::Import(path) => core.finish_import(&id, path, &report).await,
             Job::Share(code) => core.share_finish(&id, code, &report).await,
             Job::Game => core.install_game(&id, &report).await,
@@ -632,6 +639,36 @@ async fn pick_skin_file() -> Option<PathBuf> {
     tauri::async_runtime::spawn_blocking(|| rfd::FileDialog::new().set_title("Choose a skin").add_filter("Skin picture", &["png"]).pick_file()).await.ok().flatten()
 }
 
+/// A native file picker for the background picture.
+#[tauri::command]
+async fn pick_wallpaper_file() -> Option<PathBuf> {
+    tauri::async_runtime::spawn_blocking(|| rfd::FileDialog::new().set_title("Choose a background picture").add_filter("Picture", &["png", "jpg", "jpeg", "webp"]).pick_file()).await.ok().flatten()
+}
+
+/// Keeps a shrunken copy of the picture as the background, and returns it for showing.
+#[tauri::command]
+async fn set_wallpaper(core: Shared<'_>, path: PathBuf) -> Res<String> {
+    let c = core.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        c.set_wallpaper(&path)?;
+        c.wallpaper_data().ok_or_else(|| berger_core::Error::Other("Could not keep that picture.".into()))
+    })
+    .await
+    .map_err(s)?
+    .map_err(s)
+}
+
+#[tauri::command]
+async fn wallpaper_data(core: Shared<'_>) -> Res<Option<String>> {
+    let c = core.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || c.wallpaper_data()).await.map_err(s)
+}
+
+#[tauri::command]
+fn clear_wallpaper(core: Shared) {
+    core.clear_wallpaper();
+}
+
 #[tauri::command]
 async fn set_cape(core: Shared<'_>, account: Option<String>, cape: Option<String>) -> Res<()> {
     core.set_cape(account.as_deref(), cape.as_deref()).await.map_err(s)
@@ -867,6 +904,22 @@ fn check_mrpack(core: Shared, path: PathBuf) -> Res<PackReport> {
     core.check_mrpack(&path).map_err(s)
 }
 
+/// Gets a modpack from Modrinth and makes a pack out of it. The mods download in the background, like any new pack.
+#[tauri::command]
+async fn install_modrinth_pack(app: AppHandle, core: Shared<'_>, project: String) -> Res<Instance> {
+    let path = core.download_modpack(&project).await.map_err(s)?;
+    match core.begin_mrpack(&path) {
+        Ok(inst) => {
+            start_install(app, core.inner().clone(), inst.id.clone(), Job::Modpack(path));
+            Ok(inst)
+        }
+        Err(e) => {
+            let _ = std::fs::remove_file(&path);
+            Err(s(e))
+        }
+    }
+}
+
 #[tauri::command]
 fn import_mrpack(app: AppHandle, core: Shared, path: PathBuf) -> Res<Instance> {
     let inst = core.begin_mrpack(&path).map_err(s)?;
@@ -1030,6 +1083,10 @@ fn main() {
             saved_skin_data,
             wear_saved_skin,
             pick_skin_file,
+            pick_wallpaper_file,
+            set_wallpaper,
+            wallpaper_data,
+            clear_wallpaper,
             open_url,
             list_content,
             toggle_content,
@@ -1105,6 +1162,7 @@ fn main() {
             speed_pack,
             check_mrpack,
             import_mrpack,
+            install_modrinth_pack,
             installed_icons,
             server_catalog,
             server_config,

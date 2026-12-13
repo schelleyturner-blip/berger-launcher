@@ -82,6 +82,35 @@ pub struct Settings {
     pub colors_dark: BTreeMap<String, String>,
     /// Small transitions and fades. Turn off for none at all.
     pub animations: bool,
+    // Background of the main part of the window. The top bar and the side bar stay solid.
+    /// "stars" (the default), "solid", "gradient" or "picture"
+    pub bg_kind: String,
+    /// Gradient look: "dithered", "straight" or "diagonal"
+    pub bg_style: String,
+    /// Gradient pixel size: "chunky", "medium" or "fine"
+    pub bg_pixel: String,
+    /// How far the gradient is pushed from the plain color, 30 to 200.
+    pub bg_contrast: u32,
+    /// How much of a darkening veil sits over a picture, 0 to 90, so text stays readable.
+    pub bg_veil: u32,
+    /// Turn the picture into chunky pixels.
+    pub bg_pixelate: bool,
+}
+
+impl Settings {
+    /// Keeps the background choices to values the UI knows, whatever was typed into the file.
+    fn clean_background(&mut self) {
+        let pick = |v: &mut String, ok: &[&str], dflt: &str| {
+            if !ok.contains(&v.as_str()) {
+                *v = dflt.into();
+            }
+        };
+        pick(&mut self.bg_kind, &["stars", "solid", "gradient", "picture"], "stars");
+        pick(&mut self.bg_style, &["dithered", "straight", "diagonal"], "dithered");
+        pick(&mut self.bg_pixel, &["chunky", "medium", "fine"], "chunky");
+        self.bg_contrast = self.bg_contrast.clamp(30, 200);
+        self.bg_veil = self.bg_veil.min(90);
+    }
 }
 
 impl Default for Settings {
@@ -123,6 +152,12 @@ impl Default for Settings {
             colors_light: BTreeMap::new(),
             colors_dark: BTreeMap::new(),
             animations: true,
+            bg_kind: "stars".into(),
+            bg_style: "dithered".into(),
+            bg_pixel: "chunky".into(),
+            bg_contrast: 70,
+            bg_veil: 55,
+            bg_pixelate: false,
         }
     }
 }
@@ -198,6 +233,7 @@ impl Store {
         if cur.accent == "#5eead4" || cur.accent == "graphite" {
             cur.accent = "cream".into();
         }
+        cur.clean_background();
         Self { path, cur: Mutex::new(cur) }
     }
     pub fn get(&self) -> Settings {
@@ -206,6 +242,7 @@ impl Store {
     pub fn set(&self, mut s: Settings) -> Result<()> {
         s.colors_light = clean_colors(&s.colors_light);
         s.colors_dark = clean_colors(&s.colors_dark);
+        s.clean_background();
         if let Some(dir) = self.path.parent() {
             fs::create_dir_all(dir)?;
         }
@@ -218,6 +255,19 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn background_defaults_to_constellations_and_stays_in_range() {
+        let d = Settings::default();
+        assert_eq!((d.bg_kind.as_str(), d.bg_style.as_str(), d.bg_pixel.as_str(), d.bg_contrast), ("stars", "dithered", "chunky", 70));
+        let dir = std::env::temp_dir().join(format!("berger-bg-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let store = Store::open(dir.join("s.json"));
+        store.set(Settings { bg_kind: "laser".into(), bg_contrast: 9000, bg_veil: 500, bg_pixel: "x".into(), ..Settings::default() }).unwrap();
+        let s = store.get();
+        assert_eq!((s.bg_kind.as_str(), s.bg_contrast, s.bg_veil, s.bg_pixel.as_str()), ("stars", 200, 90, "chunky"));
+        let _ = fs::remove_dir_all(dir);
+    }
 
     #[test]
     fn overrides_only_change_what_they_set() {

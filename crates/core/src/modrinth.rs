@@ -204,6 +204,11 @@ impl Modrinth {
         self.get(&format!("/version/{id}"), &[]).await
     }
 
+    /// Every version of a project, newest first. Modpacks carry their own game version and loader, so no filter is needed.
+    pub async fn project_versions(&self, project: &str) -> Result<Vec<Version>> {
+        self.get(&format!("/project/{project}/version"), &[("include_changelog", "false".into())]).await
+    }
+
     /// Versions of a project for a Minecraft version (and loader, for mods), newest first.
     pub async fn versions(&self, project: &str, loader: Option<&str>, mc_version: &str) -> Result<Vec<Version>> {
         let mut q = vec![("game_versions", serde_json::to_string(&[mc_version])?), ("include_changelog", "false".into())];
@@ -325,6 +330,16 @@ mod tests {
         assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 1);
         m.project("other").await.unwrap();
         assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
+    async fn lists_every_version_of_a_modpack() {
+        let (url, _) = serve(r#"[{"id":"v2","project_id":"P","version_number":"2.0","version_type":"beta","game_versions":["1.21.1"],"loaders":["fabric"],"files":[{"url":"http://x/a.mrpack","filename":"a.mrpack","primary":true,"hashes":{}}]},{"id":"v1","project_id":"P","version_number":"1.0","version_type":"release","game_versions":["1.21.1"],"loaders":["fabric"],"files":[]}]"#).await;
+        let m = Modrinth::with_base(reqwest::Client::new(), url);
+        let v = m.project_versions("P").await.unwrap();
+        assert_eq!(v.len(), 2);
+        assert_eq!(v.iter().find(|v| v.version_type == "release").unwrap().id, "v1");
+        assert_eq!(v[0].primary_file().unwrap().filename, "a.mrpack");
     }
 
     #[tokio::test]

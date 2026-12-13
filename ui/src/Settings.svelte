@@ -1,4 +1,5 @@
 <script>
+  import { setWall, redrawWall } from './wall.js'
   import { call, swatch, applyAccent, applyTheme, applyColors, applyMotion, accents, themeModes, colorGroups, resolveTheme } from './lib.js'
   import { say, checkUpdates, setBar, prefs, ui, notes } from './store.svelte.js'
   import Toggle from './Toggle.svelte'
@@ -8,7 +9,7 @@
   import Jvm from './Jvm.svelte'
   import JavaPick from './JavaPick.svelte'
 
-  const sections = ['Appearance', 'Customize', 'Performance', 'Your computer', 'Game window', 'Launch hooks', 'Sharing', 'Developer', 'Jar Audit', 'Notifications', 'Launcher']
+  const sections = ['Appearance', 'Background', 'Customize', 'Performance', 'Your computer', 'Game window', 'Launch hooks', 'Sharing', 'Developer', 'Jar Audit', 'Notifications', 'Launcher']
   let section = $state('Appearance')
   // Customize colors: one set for light, one for dark. Start on the mode you are using now.
   let colorMode = $state(resolveTheme(prefs.theme))
@@ -21,6 +22,25 @@
   $effect(() => { setBar('settings', {}) })
 
   let cfg = $state(null)
+  // The kept background picture, as a data URL.
+  let picture = $state(null)
+  async function loadPicture() { picture = (await call('wallpaper_data').catch(() => null)) ?? null }
+  async function choosePicture() {
+    try {
+      const path = await call('pick_wallpaper_file')
+      if (!path) return
+      picture = await call('set_wallpaper', { path })
+      set({ bg_kind: 'picture' })
+    } catch (e) { say(String(e), true) }
+  }
+  async function removePicture() {
+    await call('clear_wallpaper').catch(() => null)
+    picture = null
+    set({ bg_kind: 'solid' })
+  }
+  const kinds = [['stars', 'Constellations'], ['solid', 'Solid'], ['gradient', 'Pixel gradient'], ['picture', 'Your picture']]
+  const wallStyles = [['dithered', 'Dithered'], ['straight', 'Straight bands'], ['diagonal', 'Diagonal bands']]
+  const wallPx = [['chunky', 'Chunky'], ['medium', 'Medium'], ['fine', 'Fine']]
   let defaults = $state(null)
   let sys = $state({ total_memory_mb: 16384, data_dir: '', os: '' })
   // The bell already knows if a newer Berger is out. Reuse it instead of asking twice.
@@ -34,6 +54,7 @@
     sys = await call('system_info')
   }
   load()
+  loadPicture()
 
   // Hardware: scanned here, or type your own numbers to see what a computer like that suits.
   let hw = $state(null)
@@ -51,6 +72,8 @@
     if ('theme' in patch) { prefs.theme = cfg.theme; applyTheme(cfg.theme) }
     if ('colors_light' in patch || 'colors_dark' in patch) applyColors(cfg.colors_light, cfg.colors_dark)
     if ('animations' in patch) applyMotion(cfg.animations)
+    if ('bg_kind' in patch) prefs.bg = cfg.bg_kind
+    if (Object.keys(patch).some((k) => k.startsWith('bg_'))) setWall(cfg, picture)
     if ('notify_mods' in patch || 'check_updates' in patch) renotify = true
     clearTimeout(timer)
     timer = setTimeout(async () => {
@@ -101,6 +124,65 @@
         <div><div class="name">Ping servers during upgrade preview<Reset label="ping servers during upgrade preview" keys={['ping_servers']} {cfg} {defaults} onreset={set} /></div><div class="hint">The upgrade preview checks which of your saved servers answer, to say whether they match the new version. Only servers you saved are contacted.</div></div>
         <Toggle on={cfg.ping_servers} label="Ping servers during upgrade preview" onchange={(v) => set({ ping_servers: v })} />
       </div>
+    </div>
+    {/if}
+
+    {#if section === 'Background'}
+    <div class="card sec">
+      <h2>Background</h2>
+      <div class="field col">
+        <div><div class="name">Look<Reset label="background" keys={['bg_kind', 'bg_style', 'bg_pixel', 'bg_contrast', 'bg_veil', 'bg_pixelate']} {cfg} {defaults} onreset={set} /></div><div class="hint">Behind the main part of the window. The top bar and the side bar stay solid, and cards stay solid on top of it.</div></div>
+        <div class="seg2" role="radiogroup" aria-label="Background look">
+          {#each kinds as [k, t]}<button role="radio" aria-checked={cfg.bg_kind === k} class:on={cfg.bg_kind === k} onclick={() => set({ bg_kind: k })}>{t}</button>{/each}
+        </div>
+        <div class="wallprev" class:solid={cfg.bg_kind === 'solid' || cfg.bg_kind === 'stars' || (cfg.bg_kind === 'picture' && !picture)} aria-hidden="true">
+          <div class="pc"></div><div class="pc s"></div>
+        </div>
+      </div>
+      {#if cfg.bg_kind === 'stars'}<div class="muted" style="font-size:13px">Faint old constellations behind the page. The sky is laid out again every time you open Berger, with different constellations in different places. Cards sit solid on top, so the stars only show in the gaps. Keep an eye out for a winged horse.</div>{/if}
+      {#if cfg.bg_kind === 'gradient'}
+        <div class="field">
+          <div><div class="name">Style</div><div class="hint">Dithered scatters the pixels for a soft fade. Bands are clean stripes.</div></div>
+          <div class="seg2" role="radiogroup" aria-label="Gradient style">
+            {#each wallStyles as [k, t]}<button role="radio" aria-checked={cfg.bg_style === k} class:on={cfg.bg_style === k} onclick={() => set({ bg_style: k })}>{t}</button>{/each}
+          </div>
+        </div>
+        <div class="field">
+          <div><div class="name">Pixel size</div><div class="hint">Chunky shows big squares. Fine looks almost smooth.</div></div>
+          <div class="seg2" role="radiogroup" aria-label="Pixel size">
+            {#each wallPx as [k, t]}<button role="radio" aria-checked={cfg.bg_pixel === k} class:on={cfg.bg_pixel === k} onclick={() => set({ bg_pixel: k })}>{t}</button>{/each}
+          </div>
+        </div>
+        <div class="field">
+          <div><div class="name">Contrast</div><div class="hint">How far the gradient stands out from the plain color. Low is quiet.</div></div>
+          <div class="ctl"><input type="range" min="30" max="200" step="5" value={cfg.bg_contrast} oninput={(e) => set({ bg_contrast: +e.currentTarget.value })} aria-label="Gradient contrast" /><span class="mono hex tnum">{cfg.bg_contrast}</span></div>
+        </div>
+      {/if}
+      {#if cfg.bg_kind === 'picture'}
+        <div class="field">
+          <div><div class="name">Picture</div><div class="hint">PNG, JPG or WebP. Berger keeps its own smaller copy, so you can move or delete the original.</div></div>
+          <div class="ctl">
+            <button class="btn primary" onclick={choosePicture}>{picture ? 'Change picture' : 'Choose a picture'}</button>
+            {#if picture}<button class="btn" onclick={removePicture}>Remove</button>{/if}
+          </div>
+        </div>
+        <div class="field">
+          <div><div class="name">Readability veil</div><div class="hint">A dark layer over the picture so text stays easy to read.</div></div>
+          <div class="ctl"><input type="range" min="0" max="90" step="5" value={cfg.bg_veil} oninput={(e) => set({ bg_veil: +e.currentTarget.value })} aria-label="Readability veil" /><span class="mono hex tnum">{cfg.bg_veil}%</span></div>
+        </div>
+        <div class="field">
+          <div><div class="name">Pixelate it</div><div class="hint">Turns the picture into big pixels, in the pixel size below.</div></div>
+          <Toggle on={cfg.bg_pixelate} label="Pixelate the picture" onchange={(v) => set({ bg_pixelate: v })} />
+        </div>
+        {#if cfg.bg_pixelate}
+          <div class="field">
+            <div><div class="name">Pixel size</div></div>
+            <div class="seg2" role="radiogroup" aria-label="Pixel size">
+              {#each wallPx as [k, t]}<button role="radio" aria-checked={cfg.bg_pixel === k} class:on={cfg.bg_pixel === k} onclick={() => set({ bg_pixel: k })}>{t}</button>{/each}
+            </div>
+          </div>
+        {/if}
+      {/if}
     </div>
     {/if}
 
@@ -342,6 +424,11 @@
   .snav button.on{background:var(--bg-selected);color:var(--text-1)}
   .snav button.on::before{content:'';position:absolute;left:0;top:6px;bottom:6px;width:2px;background:var(--accent);border-radius:1px}
   .pane{display:flex;flex-direction:column;gap:16px;min-width:0;max-width:760px}
+  .wallprev{position:relative;height:96px;width:100%;max-width:360px;border:1px solid var(--line-strong);border-radius:var(--r-panel);background:var(--wall-img,var(--bg-base)) center/cover no-repeat;overflow:hidden}
+  :global(:root[data-wall='pixel']) .wallprev{image-rendering:pixelated}
+  .wallprev.solid{background:var(--bg-base)}
+  .wallprev .pc{position:absolute;left:12px;top:12px;width:42%;height:36px;border:1px solid var(--line);border-radius:var(--r-panel);background:var(--bg-raised)}
+  .wallprev .pc.s{left:auto;right:12px;top:auto;bottom:12px;width:30%;height:28px}
   .seg2{display:flex;flex-shrink:0;border:1px solid var(--line-strong);border-radius:var(--r-ctl);overflow:hidden}
   .seg2 button{height:28px;padding:0 12px;white-space:nowrap;background:none;border:0;color:var(--text-2)}
   .seg2 button+button{border-left:1px solid var(--line-strong)}

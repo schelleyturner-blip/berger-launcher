@@ -1,13 +1,15 @@
 <script>
   import { untrack } from 'svelte'
   import { call, loaderLabel, fmtSize } from './lib.js'
-  import { say, setBar } from './store.svelte.js'
+  import { say, setBar, shell } from './store.svelte.js'
   import Confirm from './Confirm.svelte'
 
   let { pack = null, packs = [], onhome } = $props()
 
   const PAGE = 20
-  let type = $state('mod')
+  // Home can ask for the Modpacks tab straight away (the New pack form does).
+  let type = $state(shell.browseType || 'mod')
+  shell.browseType = ''
   let match = $state(true)
   let query = $state('')
   let sort = $state('relevance')
@@ -23,9 +25,10 @@
   let seq = 0
   let top
 
-  const types = [['mod', 'Mods'], ['resourcepack', 'Resource packs'], ['shaderpack', 'Shaders']]
-  const apiType = { mod: 'mod', resourcepack: 'resourcepack', shaderpack: 'shader' }
+  const types = [['mod', 'Mods'], ['resourcepack', 'Resource packs'], ['shaderpack', 'Shaders'], ['modpack', 'Modpacks']]
+  const apiType = { mod: 'mod', resourcepack: 'resourcepack', shaderpack: 'shader', modpack: 'modpack' }
   const sorts = [['relevance', 'Relevance'], ['downloads', 'Downloads'], ['follows', 'Follows'], ['newest', 'Newest'], ['updated', 'Updated']]
+  const packs_ = $derived(type === 'modpack')
   const noMods = $derived(type === 'mod' && pack?.loader === 'vanilla')
   const pages = $derived(Math.max(1, Math.min(500, Math.ceil(total / PAGE))))
   // A window of page numbers around the current page.
@@ -38,7 +41,7 @@
     const mine = ++seq
     busy = true
     try {
-      const filter = match && pack
+      const filter = match && pack && type !== 'modpack'
       const r = await call('search_mods', {
         query, projectType: apiType[type], sort, page,
         loader: filter && type === 'mod' && pack.loader !== 'vanilla' ? pack.loader : null,
@@ -63,12 +66,23 @@
 
   // A mod that needs other mods shows the whole list first. One that needs nothing installs straight away.
   async function install(h) {
+    if (type === 'modpack') return getPack(h)
     working[h.project_id] = true
     try {
       const plan = await call('plan_install', { id: pack.id, project: h.project_id, kind: type })
       if (plan.length > 1) { asking = { hit: h, plan }; working[h.project_id] = false; return }
     } catch (e) { say(String(e), true); working[h.project_id] = false; return }
     await go(h)
+  }
+  // A modpack becomes a brand new pack. Berger downloads its mods in the background, like any new pack.
+  async function getPack(h) {
+    working[h.project_id] = true
+    try {
+      const p = await call('install_modrinth_pack', { project: h.project_id })
+      say(`Making ${p.name}. Its mods are downloading in the background.`)
+      onhome?.()
+    } catch (e) { say(String(e), true) }
+    working[h.project_id] = false
   }
   async function go(h) {
     asking = null
@@ -91,7 +105,7 @@
     <div class="tabs">{#each types as [k, label]}<button class:on={type === k} onclick={() => (type = k)}>{label}</button>{/each}</div>
   </div>
 
-  {#if !pack}
+  {#if !pack && !packs_}
     <div class="card empty">
       <div style="font-weight:500;font-size:15px">Make a pack first</div>
       <div class="muted">Mods install into a pack so each one keeps its own set.</div>
@@ -103,20 +117,21 @@
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-4-4" /></svg>
         <input placeholder="Search Modrinth" bind:value={query} oninput={typed} />
       </label>
-      <button class="chip" class:on={match} aria-pressed={match} onclick={() => (match = !match)}>Works with {loaderLabel[pack.loader]} {pack.mc_version}</button>
+      {#if pack && !packs_}<button class="chip" class:on={match} aria-pressed={match} onclick={() => (match = !match)}>Works with {loaderLabel[pack.loader]} {pack.mc_version}</button>{/if}
       <div class="sort" role="group" aria-label="Sort by">
         <span class="kicker">Sort</span>
         {#each sorts as [k, t]}<button class:on={sort === k} aria-pressed={sort === k} onclick={() => (sort = k)}>{t}</button>{/each}
       </div>
     </div>
 
+    {#if packs_}<div class="muted" style="font-size:13px;margin:-4px 0 12px">A modpack becomes its own new pack, with the right game version and loader already set. Your other packs are not touched.</div>{/if}
     {#if noMods}<div class="err">This is a Vanilla pack, so mods will not run. Make a Fabric or Quilt pack to use mods.</div>{/if}
     {#if error}<div class="err">{error}</div>{/if}
 
     <div class="panel list" class:dim={busy}>
       <div class="rh kicker"><span></span><span>Project</span><span class="r">Downloads</span><span></span></div>
       {#each hits as h (h.project_id)}
-        {@const isIn = have.includes(h.project_id)}
+        {@const isIn = !packs_ && have.includes(h.project_id)}
         <div class="row">
           {#if h.icon_url}<img src={h.icon_url} alt="" width="40" height="40" />{:else}<div class="ph mono">{h.title[0]}</div>{/if}
           <div class="tx">
@@ -124,8 +139,8 @@
             <div class="meta ds">{h.description}</div>
           </div>
           <span class="r tnum dl">{fmt(h.downloads)}</span>
-          <button class="btn" disabled={isIn || working[h.project_id] || noMods} onclick={() => install(h)}>
-            {isIn ? 'Installed' : working[h.project_id] ? 'Installing...' : 'Install'}
+          <button class="btn" disabled={isIn || working[h.project_id] || (noMods && !packs_)} onclick={() => install(h)}>
+            {isIn ? 'Installed' : working[h.project_id] ? (packs_ ? 'Getting...' : 'Installing...') : packs_ ? 'Get pack' : 'Install'}
           </button>
         </div>
       {/each}

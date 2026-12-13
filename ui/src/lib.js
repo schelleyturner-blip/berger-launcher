@@ -7,7 +7,8 @@ const defaults = {
   pre_launch: '', wrapper: '', post_exit: '', env: '', check_updates: true,
   client_id: '', show_snapshots: false, hide_curseforge: false, crash_reports: false, max_backups: 10, notify_mods: true,
   audit_offline: false, block_flagged: false, curseforge_proxy: '',
-  sync_options: false, sync_servers: false, sync_resourcepacks: false, keep_tweaks: false, developer: false, dev_server: false, colors_light: {}, colors_dark: {}, animations: true
+  sync_options: false, sync_servers: false, sync_resourcepacks: false, keep_tweaks: false, developer: false, dev_server: false, colors_light: {}, colors_dark: {}, animations: true,
+  bg_kind: 'stars', bg_style: 'dithered', bg_pixel: 'chunky', bg_contrast: 70, bg_veil: 55, bg_pixelate: false
 }
 const sample = {
   mod: [{ name: 'sodium-fabric-0.6.1.jar', size: 1200000, enabled: true, is_dir: false }, { name: 'lithium-fabric-0.14.3.jar', size: 800000, enabled: true, is_dir: false }, { name: 'mapview-1.4.0.jar', size: 300000, enabled: false, is_dir: false }, { name: 'shadyutils-1.0.jar', size: 96000, enabled: true, is_dir: false }, { name: 'custom-private-1.0.jar', size: 410000, enabled: true, is_dir: false }, { name: 'oldlib-0.9.jar', size: 52000, enabled: true, is_dir: false }],
@@ -189,6 +190,11 @@ const mock = {
   pack_health: () => ({ score: 76, checked: 12, issues: [{ level: 'warn', text: 'Create needs Flywheel, which is not installed or is turned off.' }, { level: 'error', text: 'Iris is built for forge, not fabric.' }, { level: 'info', text: '2 mods were added by hand, so Berger cannot check them.' }] }),
   speed_pack: () => ({ installed: ['Sodium', 'Lithium'], skipped: ['modernfix'] }),
   check_mrpack: () => ({ name: 'Cool Pack', version: '1.2', mc_version: '1.21.1', loader: 'fabric', loader_version: '0.16.9', files: 84, overrides: 12, problems: [] }),
+  pick_wallpaper_file: () => null,
+  set_wallpaper: () => 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAADCAYAAAC09K7GAAAAFklEQVR4nGNgYGD4z8DAwMDAyMDAAAAEAAH/tbnHhAAAAABJRU5ErkJggg==',
+  wallpaper_data: () => null,
+  clear_wallpaper: () => null,
+  install_modrinth_pack: () => ({ id: 'cool-pack', name: 'Cool Pack', loader: 'fabric', mc_version: '1.21.1' }),
   import_mrpack: () => ({ id: 'cool-pack', name: 'Cool Pack', loader: 'fabric', mc_version: '1.21.1' }),
   export_mrpack: () => 'C:\\Users\\you\\AppData\\Roaming\\berger-launcher\\profiles\\survival\\exports\\survival.mrpack',
   hardware_scan: () => ({ cpu: 'AMD Ryzen 7 9850X3D', cores: 16, ram_mb: 32768, os: 'Windows 11' }),
@@ -405,7 +411,10 @@ export function applyAccent(c) {
     // The brand accents carry a hand-picked color for each theme.
     if (p[4]) st.setProperty('--accent', `light-dark(${p[4]},${p[5]})`)
   } else if (/^#[0-9a-f]{3,8}$/i.test(c ?? '')) st.setProperty('--accent', c)
+  look()
 }
+// Tells the background to redraw, because it is made from the theme and accent colors.
+const look = () => { if (typeof window !== 'undefined') window.dispatchEvent(new Event('berger-look')) }
 
 // "light", "dark" or "system". Saved in localStorage too, so the next start paints the right theme at once.
 export const themeModes = [['light', 'Paper Light'], ['dark', 'Charcoal Dark'], ['system', 'System']]
@@ -418,6 +427,7 @@ export function applyTheme(mode) {
   root.setAttribute('data-theme', resolveTheme(mode))
   void root.offsetHeight
   requestAnimationFrame(() => root.classList.remove('no-anim'))
+  look()
 }
 // The colors a person can change. Each has a name, a short note, and the value the theme ships with.
 export const colorGroups = [
@@ -461,6 +471,7 @@ export function applyColors(light = {}, dark = {}) {
     return rows.length ? `${sel}{${rows.join('')}}` : ''
   }
   el.textContent = block(":root[data-theme='light']", light) + block(":root[data-theme='dark']", dark)
+  look()
 }
 
 // Animations on or off. Off sets every transition to zero.

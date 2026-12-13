@@ -1,12 +1,12 @@
 <script>
   import { tick } from 'svelte'
   import { call, loaderLabel, onDrop, fmtTime, fmtDate } from './lib.js'
-  import { installs, games, say, play, notes, shell, packStatus, setBar } from './store.svelte.js'
+  import { installs, games, say, play, notes, shell, packStatus, setBar, talk, poke, greet, accounts } from './store.svelte.js'
   import Cover from './Cover.svelte'
   import FromCode from './FromCode.svelte'
   import PackIcon from './PackIcon.svelte'
   import Mascot from './Mascot.svelte'
-  let { onopen, onupgrade, onaccount } = $props()
+  let { onopen, onupgrade, onaccount, onbrowse } = $props()
 
   let packs = $state([])
   let versions = $state([])
@@ -43,7 +43,7 @@
   const updating = $derived(new Set(notes.items.filter((n) => n.kind === 'mods').map((n) => n.pack)))
   // The mascot next to the title says how things stand: a face and one short line.
   const mood = $derived.by(() => {
-    const running = Object.keys(games.running).length
+    const running = Object.values(games.running).filter(Boolean).length
     const broken = packs.filter((p) => packStatus(p) === 'bad').length
     const n = notes.items.length
     if (broken) return { face: 'worried', line: broken === 1 ? 'One pack needs a look' : `${broken} packs need a look` }
@@ -51,6 +51,12 @@
     if (n) return { face: 'excited', line: n === 1 ? '1 update ready' : `${n} updates ready` }
     if (!packs.length) return { face: 'happy', line: 'Make your first pack to get started' }
     return { face: 'happy', line: 'Everything is up to date' }
+  })
+  const face = $derived(talk.face || mood.face)
+  // Say hello once the account name is known, or after a moment if nobody is signed in.
+  $effect(() => {
+    const t = setTimeout(greet, accounts.list.length ? 0 : 2500)
+    return () => clearTimeout(t)
   })
   const shown = $derived(packs.filter((p) => (!filter || (p.tags ?? []).includes(filter)) && (!onlyUpdates || updating.has(p.id)) && p.name.toLowerCase().includes(search.trim().toLowerCase())))
   const filtering = $derived(!!(filter || onlyUpdates || search.trim()))
@@ -143,8 +149,9 @@
 <section class="page">
   <div class="titlebar">
     <div class="hello">
-      <Mascot face={mood.face} size={52} label="The Berger mascot" />
+      <button class="mbtn" onclick={poke} aria-label="Tickle the mascot"><Mascot face={face} size={52} /></button>
       <div><h1>Home</h1><div class="muted hline" role="status">{mood.line}</div></div>
+      {#if talk.text}<div class="bubble" role="status">{talk.text}</div>{/if}
     </div>
     <div class="seg2" role="group" aria-label="Layout">
       <button class:on={view === 'grid'} aria-pressed={view === 'grid'} onclick={() => setView('grid')}>Grid</button>
@@ -215,7 +222,7 @@
           {#if useShared}<input class="in" list="shared" placeholder="Folder name" aria-label="Shared mods folder name" bind:value={form.shared} /><datalist id="shared">{#each shared as s}<option value={s}></option>{/each}</datalist>{/if}
         </label>
       {/if}
-      <div class="line"><button class="btn primary">Create</button><button type="button" class="btn" onclick={() => (adding = false)}>Cancel</button></div>
+      <div class="line"><button class="btn primary">Create</button><button type="button" class="btn" onclick={() => (adding = false)}>Cancel</button><span style="flex:1"></span><button type="button" class="btn" onclick={() => { shell.browseType = 'modpack'; adding = false; onbrowse?.() }}>Get a modpack from Modrinth</button></div>
     </form>
   {/if}
 
@@ -313,7 +320,12 @@
 {#if over}<div class="overlay"><div><b>Drop a .mrpack or an instance folder to import it</b></div></div>{/if}
 
 <style>
-  .hello{display:flex;align-items:center;gap:12px}
+  .hello{display:flex;align-items:center;gap:12px;flex-wrap:wrap;min-width:0}
+  .mbtn{background:none;border:0;padding:0;border-radius:6px;line-height:0}
+  .mbtn:active{transform:scale(.94)}
+  .bubble{position:relative;max-width:340px;padding:6px 10px;border:1px solid var(--line-strong);border-radius:6px;background:var(--bg-raised);font-size:13px;line-height:18px;animation:pop var(--t-hover, .12s) ease-out}
+  .bubble::before{content:'';position:absolute;left:-5px;top:50%;width:8px;height:8px;margin-top:-4px;background:var(--bg-raised);border-left:1px solid var(--line-strong);border-bottom:1px solid var(--line-strong);transform:rotate(45deg)}
+  @keyframes pop{from{opacity:0;transform:translateX(-4px)}}
   .hline{font-size:12px;line-height:16px}
   .titlebar{display:flex;justify-content:space-between;align-items:center}
   .seg2{display:flex;border:1px solid var(--line-strong);border-radius:var(--r-ctl);overflow:hidden}

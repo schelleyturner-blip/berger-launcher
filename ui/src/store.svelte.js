@@ -1,4 +1,5 @@
 import { call, listen } from './lib.js'
+import { pick, faceFor } from './sayings.js'
 
 // Game download progress per pack id, fed by the "install-progress" event from Rust.
 export const installs = $state({})
@@ -23,6 +24,7 @@ export function watchGames() {
   listen('game-started', (id) => {
     games.running[id] = true
     games.lines[id] = []
+    speak('launch', 9000)
   })
   listen('game-log', ({ id, line }) => {
     const l = (games.lines[id] ??= [])
@@ -31,8 +33,45 @@ export function watchGames() {
   })
   listen('game-exit', ({ id, code }) => {
     games.running[id] = false
+    speak('back', 9000)
     if (code) say(`The game closed with code ${code}. Check the Logs tab.`, true)
   })
+}
+
+// The mascot talks. `talk.text` is what the speech bubble shows and `talk.face` is the face to make while it does.
+// Both clear on their own after a few seconds.
+export const talk = $state({ text: '', face: '' })
+let talkTimer
+export function speak(kind, ms = 8000, face) {
+  const name = accounts.list.find((a) => a.active)?.name ?? accounts.list[0]?.name ?? 'friend'
+  talk.text = pick(kind, name)
+  talk.face = face ?? faceFor(kind)
+  clearTimeout(talkTimer)
+  talkTimer = setTimeout(() => { talk.text = ''; talk.face = '' }, ms)
+}
+// A hello when the app opens, then a joke a little later. Only once per run.
+let greeted = false
+export function greet() {
+  if (greeted) return
+  greeted = true
+  speak('hello', 7000)
+  setTimeout(() => { if (Date.now() - lastPoke > 4000) speak('joke', 10000) }, 9000)
+}
+// Clicking the mascot tickles it. A few clicks in a row make it dizzy, a lot make it angry, and it stays cross for a while.
+let pokes = []
+let madUntil = 0
+let wasMad = false
+let lastPoke = 0
+export function poke() {
+  const now = Date.now()
+  lastPoke = now
+  if (now < madUntil) return speak('mad', 3500, 'angry')
+  if (wasMad) { wasMad = false; return speak('calm', 4000, 'happy') }
+  pokes = pokes.filter((t) => now - t < 4000)
+  pokes.push(now)
+  if (pokes.length >= 8) { madUntil = now + 9000; wasMad = true; pokes = []; return speak('angry', 4500, 'angry') }
+  if (pokes.length >= 5) return speak('dizzy', 3000, 'dizzy')
+  speak('tickle', 3000)
 }
 
 // Signed-in accounts.
@@ -105,12 +144,12 @@ export function dismiss(item) {
 }
 
 // What the shell shows around the screens: mod counts per pack, the disk summary, and the actions in the top bar.
-export const shell = $state({ counts: {}, summary: null })
+export const shell = $state({ counts: {}, summary: null, browseType: '' })
 export async function loadShell(withSummary = true) {
   shell.counts = (await call('pack_counts').catch(() => ({}))) ?? {}
   if (withSummary) shell.summary = (await call('resource_summary').catch(() => null)) ?? null
 }
-export const prefs = $state({ theme: 'dark', accent: 'cream', developer: false, dev_server: false })
+export const prefs = $state({ theme: 'dark', accent: 'cream', developer: false, dev_server: false, bg: 'stars' })
 
 // The top bar has room for a few small buttons and one main action. The screen that owns them sets them.
 export const bar = $state({ owner: '', utility: [], primary: null })

@@ -16,6 +16,8 @@
   import Notifications from './Notifications.svelte'
   import Skins from './Skins.svelte'
   import AppUpdate from './AppUpdate.svelte'
+  import { setWall } from './wall.js'
+  import Sky from './Sky.svelte'
   import { call, applyAccent, applyTheme, applyColors, applyMotion, resolveTheme, fmtBytes, loaderLabel } from './lib.js'
   import { toast, notes, bar, shell, prefs, packStatus, loadShell, checkUpdates, ui, watchInstalls, watchGames, loadAccounts, activeAccount } from './store.svelte.js'
 
@@ -107,10 +109,12 @@
     prefs.accent = s.accent
     prefs.developer = !!s.developer
     prefs.dev_server = !!s.dev_server
+    prefs.bg = s.bg_kind ?? 'stars'
     applyTheme(prefs.theme)
     applyAccent(s.accent)
     applyColors(s.colors_light, s.colors_dark)
     applyMotion(s.animations)
+    call('wallpaper_data').catch(() => null).then((pic) => setWall(s, pic ?? null))
   }).catch(() => {})
 
   // A small dot on Settings while a newer Berger is waiting. The Updates bell shows it too.
@@ -243,7 +247,8 @@
       <WindowControls />
     </header>
     <main>
-      {#if screen === 'home'}<Home onopen={openPack} onupgrade={openUpgrade} onaccount={() => (screen = 'accounts')} />
+      {#if prefs.bg === 'stars'}<Sky />{/if}
+      {#if screen === 'home'}<Home onopen={openPack} onupgrade={openUpgrade} onaccount={() => (screen = 'accounts')} onbrowse={() => (screen = 'browse')} />
       {:else if screen === 'accounts'}<Accounts />
       {:else if screen === 'developer'}<Developer {packs} />
       {:else if screen === 'skins'}<Skins onaccount={() => (screen = 'accounts')} />
@@ -319,6 +324,8 @@
   .morewrap{position:relative}
   .moremenu{left:auto;right:0;top:34px;min-width:210px}
   .moremenu .mi{white-space:nowrap}
-  main{flex:1;min-height:0}
+  main{flex:1;min-height:0;position:relative;background:var(--wall-img,none) center/cover no-repeat}
+  main > :global(.page){position:relative;z-index:1}
+  :global(:root[data-wall='pixel']) main{image-rendering:pixelated}
   .scrim.clear{background:none;z-index:84}
 </style>

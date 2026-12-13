@@ -35,6 +35,7 @@ pub mod server;
 pub mod share;
 pub mod upgrade;
 pub mod usage;
+pub mod wallpaper;
 
 use std::path::{Path, PathBuf};
 
@@ -376,6 +377,23 @@ impl Core {
         mrpack::check(path)
     }
 
+    /// Downloads a Modrinth modpack's `.mrpack` file into Berger's temp folder and returns where it is.
+    /// Takes the newest full release, or the newest version of any kind if there is no release.
+    pub async fn download_modpack(&self, project: &str) -> Result<std::path::PathBuf> {
+        if project.is_empty() || !project.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+            return Err(Error::Other("That is not a Modrinth project.".into()));
+        }
+        let versions = self.modrinth.project_versions(project).await?;
+        let v = versions.iter().find(|v| v.version_type == "release").or_else(|| versions.first()).ok_or_else(|| Error::Other("That modpack has no versions yet.".into()))?;
+        let f = v.files.iter().find(|f| f.primary && f.filename.ends_with(".mrpack")).or_else(|| v.files.iter().find(|f| f.filename.ends_with(".mrpack"))).ok_or_else(|| Error::Other("That modpack is not in the Modrinth pack format, so Berger cannot install it.".into()))?;
+        let dir = self.dirs.root.join("tmp");
+        std::fs::create_dir_all(&dir)?;
+        let id: String = v.id.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+        let path = dir.join(format!("{id}.mrpack"));
+        download::fetch(&self.http, &download::File { url: f.url.clone(), path: path.clone(), sha1: f.hashes.get("sha1").cloned(), size: Some(f.size).filter(|s| *s > 0) }).await?;
+        Ok(path)
+    }
+
     /// Step 1 of importing a modpack: make the pack. The files come in `finish_mrpack`.
     pub fn begin_mrpack(&self, path: &Path) -> Result<instance::Instance> {
         let rep = mrpack::check(path)?;
@@ -421,6 +439,16 @@ impl Core {
     }
 
     // ---- Skins kept in Berger ----
+
+    pub fn set_wallpaper(&self, src: &Path) -> Result<()> {
+        wallpaper::set(&self.dirs.root, src)
+    }
+    pub fn wallpaper_data(&self) -> Option<String> {
+        wallpaper::data(&self.dirs.root)
+    }
+    pub fn clear_wallpaper(&self) {
+        wallpaper::clear(&self.dirs.root)
+    }
 
     fn skin_dir(&self) -> std::path::PathBuf {
         self.dirs.root.join("skins")

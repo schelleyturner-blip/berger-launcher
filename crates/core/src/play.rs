@@ -144,6 +144,9 @@ impl Core {
         crate::hide_window(&mut c);
         let mut child = tokio::process::Command::from(c).spawn().map_err(|e| Error::Other(format!("Could not start Java ({}): {e}", cmd.program)))?;
 
+        if let Some(t) = &target {
+            crate::quickplay::remember(&self.dirs.root, id, t, auth::now());
+        }
         inst.last_played = auth::now();
         self.instances.save(&inst)?;
         let (stop_tx, mut stop_rx) = tokio::sync::oneshot::channel();

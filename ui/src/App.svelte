@@ -19,10 +19,12 @@
   import StorageGate from './StorageGate.svelte'
   import CrashWindow from './CrashWindow.svelte'
   import Timeline from './Timeline.svelte'
+  import Storage from './Storage.svelte'
+  import JumpButton from './JumpButton.svelte'
   import { watchClicks } from './sounds.js'
   import { setWall } from './wall.js'
   import Sky from './Sky.svelte'
-  import { call, applyAccent, applyTheme, applyColors, applyMotion, resolveTheme, fmtBytes, loaderLabel } from './lib.js'
+  import { call, applyAccent, applyTheme, applyColors, applyMotion, fmtBytes, loaderLabel } from './lib.js'
   import { toast, notes, bar, shell, prefs, packStatus, loadShell, checkUpdates, ui, watchInstalls, watchGames, loadAccounts, activeAccount, crash } from './store.svelte.js'
 
   let screen = $state('home')
@@ -47,7 +49,7 @@
     ['settings', 'Settings', 'M4 7h9M17 7h3M4 12h3M11 12h9M4 17h11M19 17h1M13 7a2 2 0 1 0 4 0a2 2 0 1 0-4 0M7 12a2 2 0 1 0 4 0a2 2 0 1 0-4 0M15 17a2 2 0 1 0 4 0a2 2 0 1 0-4 0']
   ]
   const devNav = ['developer', 'Developer', 'M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16']
-  const crumbName = { developer: 'Developer', home: 'Home', accounts: 'Accounts', skins: 'Skins', screens: 'Screenshots', timeline: 'Timeline', settings: 'Settings' }
+  const crumbName = { developer: 'Developer', home: 'Home', accounts: 'Accounts', skins: 'Skins', screens: 'Screenshots', timeline: 'Timeline', storage: 'Storage', settings: 'Settings' }
 
   const openPack = (p) => { pack = p; screen = 'pack' }
   const openUpgrade = (p) => { pack = p; screen = 'upgrade' }
@@ -96,13 +98,6 @@
     try { localStorage.setItem('berger-rail', collapsed ? 'collapsed' : 'open') } catch {}
   }
 
-  // Theme: the toggle flips Paper and Charcoal and saves the choice. System follows the computer.
-  async function flipTheme() {
-    const next = resolveTheme(prefs.theme) === 'dark' ? 'light' : 'dark'
-    prefs.theme = next
-    applyTheme(next)
-    try { await call('save_settings', { settings: { ...(await call('get_settings')), theme: next } }) } catch {}
-  }
   $effect(() => {
     if (prefs.theme !== 'system' || typeof matchMedia === 'undefined') return
     const mq = matchMedia('(prefers-color-scheme: dark)')
@@ -163,10 +158,8 @@
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7M10 20a2 2 0 0 0 4 0" /></svg>
           {#if notes.items.length}<span class="badge tnum">{notes.items.length}</span>{/if}
         </button>
-        <button class="ico" aria-label="Switch to {resolveTheme(prefs.theme) === 'dark' ? 'Paper' : 'Charcoal'} theme" title="{resolveTheme(prefs.theme) === 'dark' ? 'Paper' : 'Charcoal'} theme" onclick={flipTheme}>
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            {#if resolveTheme(prefs.theme) === 'dark'}<path d="M12 8a4 4 0 1 0 0 8a4 4 0 0 0 0-8zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />{:else}<path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z" />{/if}
-          </svg>
+        <button class="ico" class:on={screen === 'storage'} aria-label="Storage" title="Storage" onclick={() => goto('storage')}>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h18M5.5 5h13l2.5 7v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-6zM7 16h.01M11 16h.01" /></svg>
         </button>
         <button class="avatar" class:on={screen === 'accounts'} aria-label="Accounts" title={activeAccount()?.name ?? 'Sign in with Microsoft'} onclick={() => (screen = 'accounts')}>{activeAccount()?.name?.[0] ?? '?'}</button>
       </div>
@@ -265,12 +258,14 @@
     </header>
     <main>
       {#if prefs.bg === 'stars'}<Sky />{/if}
+      <JumpButton {packs} onaccount={() => (screen = 'accounts')} onopen={openPack} />
       {#if screen === 'home'}<Home onopen={openPack} onupgrade={openUpgrade} onaccount={() => (screen = 'accounts')} onbrowse={() => (screen = 'browse')} />
       {:else if screen === 'accounts'}<Accounts />
       {:else if screen === 'developer'}<Developer {packs} />
       {:else if screen === 'skins'}<Skins onaccount={() => (screen = 'accounts')} />
       {:else if screen === 'screens'}<Screenshots />
       {:else if screen === 'timeline'}<Timeline {packs} />
+      {:else if screen === 'storage'}<Storage {packs} onopen={openPack} />
       {:else if screen === 'browse'}{#key pack?.id}<Browse {pack} {packs} onhome={() => (screen = 'home')} onpick={(id) => (pack = packs.find((p) => p.id === id) ?? pack)} />{/key}
       {:else if screen === 'settings'}<Settings />
       {:else if pack}
@@ -279,7 +274,7 @@
       {/if}
     </main>
   </div>
-  {#if palette}<Palette {packs} screens={nav.filter((n) => n[0] !== 'upgrade').concat([['accounts', 'Accounts']])} onpick={go} onclose={() => (palette = false)} />{/if}
+  {#if palette}<Palette {packs} screens={nav.filter((n) => n[0] !== 'upgrade').concat([['accounts', 'Accounts'], ['storage', 'Storage']])} onpick={go} onclose={() => (palette = false)} />{/if}
   {#if crash.id && crashPack}<CrashWindow pack={crashPack} code={crash.code} info={crash.info} onclose={closeCrash} onlogs={() => showCrash('logs')} onhealth={() => showCrash('health')} />{/if}
   {#if gate}<StorageGate status={gate} onclose={() => (gate = null)} />{/if}
   {#if ui.appUpdate}<AppUpdate onclose={() => (ui.appUpdate = false)} />{/if}
@@ -345,7 +340,7 @@
   .moremenu{left:auto;right:0;top:34px;min-width:210px}
   .moremenu .mi{white-space:nowrap}
   main{flex:1;min-height:0;position:relative;background:var(--wall-img,none) center/cover no-repeat}
-  main > :global(.page){position:relative;z-index:1}
+  main > :global(.page){position:relative;z-index:1;padding-bottom:84px}
   :global(:root[data-wall='pixel']) main{image-rendering:pixelated}
   .scrim.clear{background:none;z-index:84}
 </style>

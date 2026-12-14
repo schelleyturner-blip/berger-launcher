@@ -85,6 +85,20 @@ const mock = {
     total: 137,
     hits: Array.from({ length: 20 }, (_, i) => ({ project_id: `p${page}-${i}`, slug: `sample-${i}`, title: ['Sodium', 'Lithium', 'Iris Shaders', 'Fabric API', 'Mod Menu'][i % 5] + (page || i >= 5 ? ` ${page * 20 + i + 1}` : ''), author: 'jellysquid3', description: `Sample ${projectType} for "${query}". A short line about what it does for the pack.`, downloads: Math.round(90000000 / (page * 20 + i + 1)), categories: [] }))
   }),
+  jump_back: () => ({ pack_id: 'survival', pack_name: 'Survival+', kind: window.__jump ?? 'server', name: 'play.example.net', label: 'Block Party SMP' }),
+  server_status: ({ address }) => (window.__down ? { online: false, players: 0, max: 0, ms: 0, version: '', motd: '', why: 'could not connect' } : { online: true, players: address.startsWith('play') ? 12 : 3, max: 50, ms: 38, version: 'Paper 1.21.4', motd: 'Welcome to the party', why: '' }),
+  storage_report: () => {
+    const n = (name, kind, bytes, children = [], extra = {}) => ({ name, kind, bytes, id: null, shared: false, children, ...extra })
+    const worlds = [n('Hardcore Island', 'world', 1_900_000_000), n('Creative Build', 'world', 640_000_000), n('Test', 'world', 38_000_000)]
+    const mods = [n('Distant Horizons-2.3.jar', 'mods', 52_000_000), n('Create-0.6.jar', 'mods', 31_000_000), n('Sodium-0.6.jar', 'mods', 1_400_000), n('94 smaller ones', 'mods', 410_000_000)]
+    const surv = n('Survival+', 'pack', 3_700_000_000, [n('Worlds', 'worlds', 2_578_000_000, worlds), n('Backups', 'backups', 640_000_000, [n('before-update-1.zip', 'backup', 420_000_000), n('manual.zip', 'backup', 220_000_000)]), n('Mods', 'mods', 494_400_000, mods), n('Screenshots', 'screenshots', 120_000_000), n('Everything else', 'other', 20_000_000)], { id: 'survival' })
+    const tech = n('Tech Pack', 'pack', 1_100_000_000, [n('Mods', 'mods', 720_000_000), n('Worlds', 'worlds', 300_000_000, [n('Factory', 'world', 300_000_000)]), n('Mods', 'mods', 0, [], { shared: true })], { id: 'tech-pack' })
+    const farm = n('Cozy Farm', 'pack', 210_000_000, [n('Worlds', 'worlds', 180_000_000, [n('Farm', 'world', 180_000_000)]), n('Everything else', 'other', 30_000_000)], { id: 'cozy-farm' })
+    const sh = n('Game files all packs share', 'shared', 1_450_000_000, [n('Game assets (sounds and textures)', 'shared', 900_000_000), n('Libraries', 'shared', 400_000_000), n('Game versions', 'shared', 150_000_000)])
+    const java = n('Java', 'java', 620_000_000, [n('java-runtime-delta', 'java', 310_000_000), n('java-runtime-gamma', 'java', 310_000_000)])
+    const groups = [surv, sh, tech, java, farm]
+    return { total: groups.reduce((a, g) => a + g.bytes, 0), root: 'C:\\Users\\you\\AppData\\Roaming\\berger-launcher\\data', free: 412_000_000_000, disk: 1_000_000_000_000, groups }
+  },
   resource_summary: () => ({ disk_bytes: 4_300_000_000, backup_bytes: 640_000_000, packs: 3, java: 'Automatic' }),
   pack_counts: () => ({ survival: 128, 'tech-pack': 214, 'cozy-farm': 0 }),
   installed_projects: () => ['b'],

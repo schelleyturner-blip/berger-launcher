@@ -74,8 +74,9 @@ pub fn split_address(addr: &str) -> (String, u16) {
     }
 }
 
-/// What the server calls its version, like "Paper 1.21.4". Errors are plain words for the reason line.
-pub async fn ping(address: &str, wait: Duration) -> Result<String, String> {
+/// Asks one server for its status. Gives the JSON it answered with and how many milliseconds the answer took.
+/// Errors are plain words for the reason line.
+async fn query(address: &str, wait: Duration) -> Result<(serde_json::Value, u64), String> {
     let (host, port) = split_address(address);
     let go = async {
         let mut s = TcpStream::connect((host.as_str(), port)).await.map_err(|e| format!("could not connect ({e})"))?;
@@ -89,8 +90,10 @@ pub async fn ping(address: &str, wait: Duration) -> Result<String, String> {
         varint(hs.len() as u32, &mut pkt);
         pkt.extend(hs);
         pkt.extend([1, 0]); // status request
+        let sent = std::time::Instant::now();
         s.write_all(&pkt).await.map_err(|e| e.to_string())?;
         let len = read_varint(&mut s).await.map_err(|e| e.to_string())? as usize;
+        let ms = sent.elapsed().as_millis() as u64;
         if len == 0 || len > 1 << 20 {
             return Err("sent a reply that was not a status".to_string());
         }
@@ -117,9 +120,76 @@ pub async fn ping(address: &str, wait: Duration) -> Result<String, String> {
         let n = next(&body).ok_or("sent a reply that was cut short")? as usize;
         let json = body.get(at..at + n).ok_or("sent a reply that was cut short")?;
         let v: serde_json::Value = serde_json::from_slice(json).map_err(|_| "sent a status Berger could not read".to_string())?;
-        v["version"]["name"].as_str().map(str::to_owned).ok_or_else(|| "did not say which version it runs".to_string())
+        Ok((v, ms))
     };
     timeout(wait, go).await.map_err(|_| format!("did not answer within {} seconds", wait.as_secs().max(1)))?
+}
+
+/// What the server calls its version, like "Paper 1.21.4". Errors are plain words for the reason line.
+pub async fn ping(address: &str, wait: Duration) -> Result<String, String> {
+    let (v, _) = query(address, wait).await?;
+    v["version"]["name"].as_str().map(str::to_owned).ok_or_else(|| "did not say which version it runs".to_string())
+}
+
+/// What a server said about itself, for the "is it up" dot.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct Status {
+    pub online: bool,
+    pub players: u32,
+    pub max: u32,
+    /// How long the answer took, in milliseconds.
+    pub ms: u64,
+    pub version: String,
+    /// The message of the day with colour codes taken out. May be empty.
+    pub motd: String,
+    /// When it is not online: the reason in plain words.
+    pub why: String,
+}
+
+/// Flattens a server's description, which is a string or a tree of text parts, and drops colour codes.
+pub fn plain_motd(d: &serde_json::Value) -> String {
+    fn walk(v: &serde_json::Value, out: &mut String) {
+        match v {
+            serde_json::Value::String(s) => out.push_str(s),
+            serde_json::Value::Object(o) => {
+                if let Some(t) = o.get("text").and_then(|t| t.as_str()) {
+                    out.push_str(t);
+                }
+                if let Some(e) = o.get("extra").and_then(|e| e.as_array()) {
+                    e.iter().for_each(|x| walk(x, out));
+                }
+            }
+            serde_json::Value::Array(a) => a.iter().for_each(|x| walk(x, out)),
+            _ => {}
+        }
+    }
+    let mut raw = String::new();
+    walk(d, &mut raw);
+    let mut out = String::new();
+    let mut chars = raw.chars();
+    while let Some(c) = chars.next() {
+        if c == '\u{a7}' {
+            chars.next(); // the colour or style letter after the section sign
+        } else {
+            out.push(c);
+        }
+    }
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+pub async fn status(address: &str, wait: Duration) -> Status {
+    match query(address, wait).await {
+        Ok((v, ms)) => Status {
+            online: true,
+            players: v["players"]["online"].as_u64().unwrap_or(0) as u32,
+            max: v["players"]["max"].as_u64().unwrap_or(0) as u32,
+            ms,
+            version: v["version"]["name"].as_str().unwrap_or("").to_owned(),
+            motd: plain_motd(&v["description"]),
+            why: String::new(),
+        },
+        Err(why) => Status { online: false, players: 0, max: 0, ms: 0, version: String::new(), motd: String::new(), why },
+    }
 }
 
 /// The verdict for one server, from what it reported and the target version.
@@ -193,6 +263,26 @@ pub(crate) mod tests {
         let l = read_list(&dir);
         assert_eq!(l, vec![Saved { name: "Home".into(), address: "play.example.com".into() }, Saved { name: "10.0.0.2:25570".into(), address: "10.0.0.2:25570".into() }]);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn motd_loses_colour_codes_and_joins_parts() {
+        assert_eq!(plain_motd(&serde_json::json!("\u{a7}aWelcome \u{a7}lhome")), "Welcome home");
+        assert_eq!(plain_motd(&serde_json::json!({"text": "A", "extra": [{"text": " B"}, " C"]})), "A B C");
+        assert_eq!(plain_motd(&serde_json::json!(null)), "");
+    }
+
+    #[tokio::test]
+    async fn status_reports_players_and_a_dead_server_in_words() {
+        let up = fake_server("Paper 1.21.4").await;
+        let s = status(&up, Duration::from_secs(2)).await;
+        assert!(s.online && s.players == 1 && s.max == 20 && s.version == "Paper 1.21.4" && s.why.is_empty());
+        // Nothing listens on a port that was just freed.
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let dead = l.local_addr().unwrap().to_string();
+        drop(l);
+        let s = status(&dead, Duration::from_secs(2)).await;
+        assert!(!s.online && s.why.contains("could not connect"), "{s:?}");
     }
 
     #[test]

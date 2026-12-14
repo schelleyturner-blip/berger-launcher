@@ -844,6 +844,22 @@ fn list_places(core: Shared, id: String) -> Res<berger_core::quickplay::Places> 
 }
 
 #[tauri::command]
+fn jump_back(core: Shared) -> Option<berger_core::JumpBack> {
+    core.jump_back()
+}
+
+#[tauri::command]
+async fn server_status(core: Shared<'_>, address: String) -> Res<Option<berger_core::upgrade::servers::Status>> {
+    Ok(core.server_status(&address).await)
+}
+
+#[tauri::command]
+async fn storage_report(core: Shared<'_>) -> Res<berger_core::storage::Report> {
+    let c = core.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || c.storage()).await.map_err(s)
+}
+
+#[tauri::command]
 fn files_list(core: Shared, id: String, path: String) -> Res<Vec<berger_core::files::Entry>> {
     core.files_list(&id, &path).map_err(s)
 }
@@ -1232,6 +1248,9 @@ fn main() {
             set_cape,
             list_backups,
             list_places,
+            jump_back,
+            server_status,
+            storage_report,
             files_list,
             files_read,
             files_write,

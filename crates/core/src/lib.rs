@@ -38,6 +38,7 @@ pub mod server;
 pub mod speedup;
 pub mod share;
 pub mod upgrade;
+pub mod storage;
 pub mod usage;
 pub mod wallpaper;
 
@@ -78,6 +79,17 @@ pub fn default_data_dir() -> PathBuf {
 }
 
 /// Everything the app needs, built once at startup.
+/// Where the big play button takes you.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct JumpBack {
+    pub pack_id: String,
+    pub pack_name: String,
+    /// "world", "server" or "pack".
+    pub kind: String,
+    pub name: String,
+    pub label: String,
+}
+
 pub struct Core {
     pub dirs: layout::Dirs,
     pub http: reqwest::Client,
@@ -297,6 +309,33 @@ impl Core {
     pub fn places(&self, id: &str) -> Result<quickplay::Places> {
         let inst = self.instances.get(id)?;
         Ok(quickplay::places(&self.instances.dir(id)?, &inst.mc_version))
+    }
+
+    /// The one pack and place the big play button opens: the pack played most recently, and the world or server it was last in.
+    /// Nothing when no pack is ready.
+    pub fn jump_back(&self) -> Option<JumpBack> {
+        let inst = self.instances.list().ok()?.into_iter().filter(|i| i.ready && i.last_played > 0).max_by_key(|i| i.last_played)?;
+        // While that pack is running there is nothing to jump into.
+        if self.running.lock().unwrap().contains_key(&inst.id) {
+            return None;
+        }
+        let dir = self.instances.dir(&inst.id).ok()?;
+        let r = quickplay::resume(&dir, &inst.mc_version, quickplay::last_for(&self.dirs.root, &inst.id).as_ref());
+        Some(JumpBack { pack_id: inst.id, pack_name: inst.name, kind: r.kind, name: r.name, label: r.label })
+    }
+
+    /// Is a saved server up, how many are on, and how fast it answers. Nothing is sent when pinging is turned off.
+    pub async fn server_status(&self, address: &str) -> Option<upgrade::servers::Status> {
+        if !self.settings.get().ping_servers {
+            return None;
+        }
+        Some(upgrade::servers::status(address, std::time::Duration::from_secs(3)).await)
+    }
+
+    /// Where the disk space goes, as a tree: packs (with their worlds, mods and backups), shared game files and Java.
+    pub fn storage(&self) -> storage::Report {
+        let names = self.instances.list().unwrap_or_default().into_iter().map(|i| (i.id, i.name)).collect();
+        storage::scan(&self.dirs, &names)
     }
 
     pub fn files_list(&self, id: &str, rel: &str) -> Result<Vec<files::Entry>> {

@@ -148,6 +148,8 @@ impl Core {
         self.instances.save(&inst)?;
         let (stop_tx, mut stop_rx) = tokio::sync::oneshot::channel();
         self.running.lock().unwrap().insert(id.to_owned(), stop_tx);
+        self.presence.begin(auth::now());
+        self.presence_refresh();
 
         let (out, err) = (child.stdout.take(), child.stderr.take());
         let readers = [out.map(|o| tokio::spawn(pump(o, events.clone()))), err.map(|e| tokio::spawn(pump(e, events.clone())))];
@@ -164,6 +166,7 @@ impl Core {
                 let _ = tokio::time::timeout(std::time::Duration::from_secs(2), r).await;
             }
             core.running.lock().unwrap().remove(&id);
+            core.presence_refresh();
             let secs = started.elapsed().as_secs();
             if let Ok(mut i) = core.instances.get(&id) {
                 i.playtime_secs += secs;

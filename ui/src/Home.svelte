@@ -1,4 +1,6 @@
 <script>
+  import MascotMenu from './MascotMenu.svelte'
+  let mmenu = $state(null)
   import { tick } from 'svelte'
   import { call, loaderLabel, onDrop, fmtTime, fmtDate } from './lib.js'
   import { installs, games, say, play, notes, shell, packStatus, setBar, talk, poke, greet, accounts, stopGame } from './store.svelte.js'
@@ -144,12 +146,13 @@
   }
 </script>
 
+{#if mmenu}<MascotMenu x={mmenu.x} y={mmenu.y} onclose={() => (mmenu = null)} />{/if}
 {#if codeOpen}<FromCode onclose={() => (codeOpen = false)} ondone={() => { codeOpen = false; load() }} />{/if}
 
 <section class="page">
   <div class="titlebar">
     <div class="hello">
-      <button class="mbtn" onclick={poke} aria-label="Tickle the mascot"><Mascot face={face} size={52} /></button>
+      <button class="mbtn" onclick={poke} oncontextmenu={(e) => { e.preventDefault(); mmenu = { x: e.clientX, y: e.clientY } }} aria-label="Tickle the mascot"><Mascot face={face} size={52} /></button>
       <div><h1>Home</h1><div class="muted hline" role="status">{mood.line}</div></div>
       {#if talk.text}<div class="bubble" role="status">{talk.text}</div>{/if}
     </div>

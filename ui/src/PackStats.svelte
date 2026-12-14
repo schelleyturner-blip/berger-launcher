@@ -14,7 +14,7 @@
 {#if sum}
   <div class="card ps">
     <div class="facts">
-      <div><span class="k">THIS PACK</span><span class="v mono">{hm(pack.playtime_secs ?? sum.total)}</span></div>
+      <div><span class="k">THIS PACK</span><span class="v mono">{hm(Math.max(pack.playtime_secs ?? 0, sum.total))}</span></div>
       <div><span class="k">SESSIONS</span><span class="v mono">{sum.count}</span></div>
       <div><span class="k">AVERAGE</span><span class="v mono">{hm(sum.total / sum.count)}</span></div>
       <div><span class="k">USUALLY</span><span class="v">{dayNames[sum.busiestWeekday].slice(0, 3)} {hourLabel(sum.busiestHour)}</span></div>

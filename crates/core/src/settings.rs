@@ -59,6 +59,16 @@ pub struct Settings {
     pub crash_reports: bool,
     /// How many automatic backups to keep per pack.
     pub max_backups: u32,
+    /// Show "Playing Minecraft with Berger Launcher" on Discord. Needs the Discord app open on this computer.
+    pub discord_presence: bool,
+    /// Also say which pack is being played. Off by default, since a pack name can be personal.
+    pub discord_show_pack: bool,
+    /// A Discord application id to use instead of Berger's own. For developers.
+    pub discord_app_id: String,
+    /// The mascot wears a hat that matches the season.
+    pub mascot_hats: bool,
+    /// Tiny click sounds in the launcher.
+    pub ui_sounds: bool,
     /// Save a backup of a pack's mods and settings before Berger changes them (install, update, remove, add files).
     pub backup_first: bool,
     /// Tell me when mods in my packs have updates.
@@ -157,6 +167,11 @@ impl Default for Settings {
             crash_reports: false,
             max_backups: 10,
             backup_first: true,
+            discord_presence: false,
+            discord_show_pack: false,
+            discord_app_id: String::new(),
+            mascot_hats: true,
+            ui_sounds: true,
             notify_mods: true,
             audit_offline: false,
             block_flagged: false,

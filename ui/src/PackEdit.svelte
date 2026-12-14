@@ -3,6 +3,7 @@
   import { say, loadCover, ui } from './store.svelte.js'
   import Toggle from './Toggle.svelte'
   import Cover from './Cover.svelte'
+  import BurgerCovers from './BurgerCovers.svelte'
   // Rename, cover art, notes, copy and update-notice mute for one pack. `pack` is replaced by `onchange` after edits.
   let { pack, onchange, onduplicated } = $props()
 
@@ -32,6 +33,9 @@
   const done = async () => { await loadCover({ ...pack, cover: true }, true); onchange?.() }
   async function fromShot(s) {
     try { await call('set_cover_screenshot', { id: pack.id, name: s.name }); picking = false; pack.cover = true; await done() } catch (e) { say(String(e), true) }
+  }
+  async function fromBurger(data) {
+    try { await call('set_cover_data', { id: pack.id, data }); pack.cover = true; await done(); say('Cover updated.') } catch (e) { say(String(e), true) }
   }
   async function clear() {
     await call('clear_cover', { id: pack.id }).catch((e) => say(String(e), true))
@@ -96,6 +100,8 @@
         {#if pack.cover}<button class="btn" onclick={clear}>Remove cover</button>{/if}
       </div>
     </div>
+    <div class="muted" style="font-size:12px">Or pick a burger:</div>
+    <BurgerCovers onpick={fromBurger} />
     {#if armed}<div class="muted" style="font-size:12px">Drag a PNG, JPG or WebP onto this window.</div>{/if}
     {#if picking}
       {#if shots.length === 0}<div class="muted" style="font-size:13px">No screenshots in this pack yet. Press F2 in the game.</div>

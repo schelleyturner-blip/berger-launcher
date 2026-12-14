@@ -28,6 +28,7 @@ pub mod mojang;
 pub mod modpack;
 pub mod mrpack;
 pub mod play;
+pub mod presence;
 pub mod quickplay;
 pub mod screens;
 pub mod sessions;
@@ -87,6 +88,8 @@ pub struct Core {
     pub accounts: auth::Store,
     /// Packs whose game is running right now, each with a way to stop it.
     pub(crate) running: std::sync::Mutex<std::collections::HashMap<String, tokio::sync::oneshot::Sender<()>>>,
+    /// Talks to Discord, if the person turned that on.
+    pub presence: presence::Presence,
 }
 
 impl Core {
@@ -111,6 +114,7 @@ impl Core {
             settings: settings::Store::open(dirs.settings_file()),
             accounts: auth::Store::open(dirs.root.join("accounts.json")),
             running: Default::default(),
+            presence: Default::default(),
             http,
             dirs,
         };
@@ -452,6 +456,25 @@ impl Core {
         modpack::save(&self.instances.dir(id)?, &modpack::Link { project_id: project.to_owned(), version_id: v.id.clone(), version_number: v.version_number.clone(), title: title.to_owned() })
     }
 
+    /// Whether there is a Discord application id to use, so the switch in Settings can actually do something.
+    pub fn discord_available(&self) -> bool {
+        !presence::BUILT_IN_APP_ID.is_empty() || !self.settings.get().discord_app_id.trim().is_empty()
+    }
+
+    /// Makes Discord match the settings and what is happening: nothing if it is off, "in the launcher" when idle, "playing" while a game runs.
+    pub fn presence_refresh(&self) {
+        let s = self.settings.get();
+        let own = s.discord_app_id.trim();
+        let app_id = if own.is_empty() { presence::BUILT_IN_APP_ID } else { own };
+        if !s.discord_presence || app_id.is_empty() {
+            self.presence.clear();
+            return;
+        }
+        let playing = self.running.lock().unwrap().keys().next().cloned().and_then(|id| self.instances.get(&id).ok()).map(|i| i.name);
+        let (details, state) = presence::texts(s.discord_show_pack, playing.as_deref());
+        self.presence.set(app_id, details, state, playing.as_ref().map(|_| self.presence.since()));
+    }
+
     /// Every play session, oldest first.
     pub fn play_sessions(&self) -> Vec<sessions::Session> {
         sessions::load(&self.dirs.root)
@@ -638,6 +661,11 @@ impl Core {
 
     pub fn set_cover_file(&self, id: &str, file: &Path) -> Result<()> {
         cover::set_from_file(&self.instances.dir(id)?, file)?;
+        self.mark_cover(id, true)
+    }
+
+    pub fn set_cover_data(&self, id: &str, data: &str) -> Result<()> {
+        cover::set_from_base64(&self.instances.dir(id)?, data)?;
         self.mark_cover(id, true)
     }
 

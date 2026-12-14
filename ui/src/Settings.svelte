@@ -66,6 +66,9 @@
   }
   async function retier() { tiers = (await call('hardware_tiers', { ramMb: Math.round(+hw.ram_mb || 0), cores: Math.round(+hw.cores || 1) })) ?? [] }
 
+  let discordOk = $state(null)
+  call('discord_available').then((v) => (discordOk = v)).catch(() => {})
+
   // Every change saves itself half a second after the last one.
   function set(patch) {
     Object.assign(cfg, patch)
@@ -76,6 +79,8 @@
     if ('bg_kind' in patch) prefs.bg = cfg.bg_kind
     if ('bg_star_density' in patch) prefs.starDensity = cfg.bg_star_density
     if ('bg_const_density' in patch) prefs.constDensity = cfg.bg_const_density
+    if ('mascot_hats' in patch) prefs.hats = cfg.mascot_hats
+    if ('ui_sounds' in patch) prefs.sounds = cfg.ui_sounds
     if (Object.keys(patch).some((k) => k.startsWith('bg_'))) setWall(cfg, picture)
     if ('notify_mods' in patch || 'check_updates' in patch) renotify = true
     clearTimeout(timer)
@@ -118,6 +123,14 @@
             <input type="color" value={cfg.accent.startsWith('#') ? cfg.accent : '#4e4c47'} oninput={(e) => set({ accent: e.currentTarget.value })} aria-label="Custom accent color" /><span>Custom</span>
           </label>
         </div>
+      </div>
+      <div class="field">
+        <div><div class="name">Seasonal mascot hats<Reset label="seasonal mascot hats" keys={['mascot_hats']} {cfg} {defaults} onreset={set} /></div><div class="hint">The mascot wears a hat for the time of year: a Santa hat in winter, flowers in spring, a straw hat in summer, a pumpkin in autumn. Right click the mascot on Home for a quick switch.</div></div>
+        <Toggle on={cfg.mascot_hats} label="Seasonal mascot hats" onchange={(v) => set({ mascot_hats: v })} />
+      </div>
+      <div class="field">
+        <div><div class="name">Interface sounds<Reset label="interface sounds" keys={['ui_sounds']} {cfg} {defaults} onreset={set} /></div><div class="hint">Tiny, quiet clicks when you press buttons and switches. They are made on the spot, so nothing is downloaded.</div></div>
+        <Toggle on={cfg.ui_sounds} label="Interface sounds" onchange={(v) => set({ ui_sounds: v })} />
       </div>
       <div class="field">
         <div><div class="name">Animations<Reset label="animations" keys={['animations']} {cfg} {defaults} onreset={set} /></div><div class="hint">Small fades and slides when screens, menus and search open. Turn off for none at all.</div></div>
@@ -413,6 +426,20 @@
         <div><div class="name">Hide CurseForge<Reset label="hide curseforge" keys={['hide_curseforge']} {cfg} {defaults} onreset={set} /></div><div class="hint">CurseForge support is not in yet. When it is, this keeps Browse to Modrinth only.</div></div>
         <Toggle on={cfg.hide_curseforge} label="Hide CurseForge" onchange={(v) => set({ hide_curseforge: v })} />
       </div>
+      <div class="field">
+        <div><div class="name">Discord activity<Reset label="discord activity" keys={['discord_presence']} {cfg} {defaults} onreset={set} /></div><div class="hint">Shows "Playing Minecraft with Berger Launcher" on your Discord profile while you play. It only talks to the Discord app on this computer, so Discord needs to be open. {#if discordOk === false}Berger's Discord application is not set up in this version yet, so this switch does nothing for now.{/if}</div></div>
+        <Toggle on={cfg.discord_presence} label="Discord activity" onchange={(v) => set({ discord_presence: v })} />
+      </div>
+      <div class="field">
+        <div><div class="name">Show the pack name on Discord<Reset label="show the pack name" keys={['discord_show_pack']} {cfg} {defaults} onreset={set} /></div><div class="hint">Off: Discord only says you are playing Minecraft. On: it also names the pack, like "Playing Cozy Farm".</div></div>
+        <Toggle on={cfg.discord_show_pack} label="Show the pack name on Discord" onchange={(v) => set({ discord_show_pack: v })} />
+      </div>
+      {#if prefs.developer}
+      <div class="field">
+        <div><div class="name">Discord application ID</div><div class="hint">For developers. Use your own Discord application instead of Berger's. Leave empty to use Berger's.</div></div>
+        <input class="in" style="width:220px" value={cfg.discord_app_id} onchange={(e) => set({ discord_app_id: e.currentTarget.value.trim() })} aria-label="Discord application ID" placeholder="Application ID" />
+      </div>
+      {/if}
       <div class="field">
         <div><div class="name">Back up before changes<Reset label="back up before changes" keys={['backup_first']} {cfg} {defaults} onreset={set} /></div><div class="hint">Berger saves your mods and mod settings before it installs, updates, removes or adds files. Worlds are not part of these backups. Backups you make yourself always work.</div></div>
         <Toggle on={cfg.backup_first} label="Back up before changes" onchange={(v) => set({ backup_first: v })} />

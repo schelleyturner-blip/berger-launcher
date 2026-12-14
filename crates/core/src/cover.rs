@@ -26,6 +26,16 @@ pub fn set_from_bytes(pack: &Path, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
+/// A picture sent as base64 text, with or without a `data:image/png;base64,` start. Used for the built in burger covers.
+pub fn set_from_base64(pack: &Path, data: &str) -> Result<()> {
+    let raw = data.split_once(',').map_or(data, |(_, b)| b);
+    if raw.len() as u64 > MAX_INPUT * 4 / 3 + 8 {
+        return Err(Error::Other("That picture is too big. Pick one under 25 MB.".into()));
+    }
+    let bytes = base64::engine::general_purpose::STANDARD.decode(raw.trim()).map_err(|_| Error::Other("Could not read that picture.".into()))?;
+    set_from_bytes(pack, &bytes)
+}
+
 pub fn set_from_file(pack: &Path, file: &Path) -> Result<()> {
     let ext = file.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
     if !matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "webp") {
@@ -115,5 +125,23 @@ mod tests {
         assert!(skin_data(&d.join("big.png")).is_err());
         assert!(skin_data(&d.join("no.png")).is_err());
         let _ = fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn a_picture_sent_as_text_becomes_the_cover_and_junk_is_refused() {
+        let d = std::env::temp_dir().join(format!("berger-cover-b64-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        let mut png = Vec::new();
+        image::DynamicImage::new_rgb8(32, 18).write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+        let b64 = base64::engine::general_purpose::STANDARD.encode(&png);
+        set_from_base64(&d, &format!("data:image/png;base64,{b64}")).unwrap();
+        assert!(d.join("cover.jpg").is_file());
+        fs::remove_file(d.join("cover.jpg")).unwrap();
+        set_from_base64(&d, &b64).unwrap();
+        assert!(d.join("cover.jpg").is_file());
+        assert!(set_from_base64(&d, "data:image/png;base64,@@@@").is_err());
+        assert!(set_from_base64(&d, &base64::engine::general_purpose::STANDARD.encode(b"not a picture")).is_err());
+        let _ = fs::remove_dir_all(&d);
     }
 }

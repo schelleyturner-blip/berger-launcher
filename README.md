@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/banner.png" alt="Berger Launcher" width="720"></p>
+
 # Berger Launcher
 
 A free, open-source Minecraft launcher built in Rust. Not an official Minecraft product, not approved by or associated with Mojang or Microsoft.
@@ -10,6 +12,8 @@ A free, open-source Minecraft launcher built in Rust. Not an official Minecraft 
 - Import and export `.mrpack` files, a pack health check, and a "find the crashing mod" helper.
 - Automatic backups before every change, with one-click restore.
 - Crash and log viewer with plain-language explanations.
+- Modpack update tracking, a Timeline of your play time, a "Make it faster" helper and a missing-mods check.
+- Optional Discord activity ("Playing Minecraft with Berger Launcher"). Off by default, and it never names your pack unless you say so.
 - Shared mods folders, tags, pinned packs, playtime, screenshots gallery, Ctrl K jump.
 - Microsoft sign-in (device code) with several accounts, skins and capes, with a 3D skin preview you can turn.
 - Import packs from Prism, MultiMC and the CurseForge app. The originals are never touched.
@@ -18,7 +22,7 @@ A free, open-source Minecraft launcher built in Rust. Not an official Minecraft 
 
 Playing needs a Microsoft sign-in. That needs your own Azure app ID (paste it in Settings) and Mojang's approval for that app. Until Mojang approves, sign-in stops with a clear message and Play stays unusable. Berger has no offline accounts.
 
-Not built yet: CurseForge, share codes, cloud sync, any online service.
+Not built yet: CurseForge, cloud sync, any online service.
 
 ## Layout
 

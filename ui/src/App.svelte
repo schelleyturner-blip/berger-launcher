@@ -19,6 +19,7 @@
   import StorageGate from './StorageGate.svelte'
   import CrashWindow from './CrashWindow.svelte'
   import Timeline from './Timeline.svelte'
+  import { watchClicks } from './sounds.js'
   import { setWall } from './wall.js'
   import Sky from './Sky.svelte'
   import { call, applyAccent, applyTheme, applyColors, applyMotion, resolveTheme, fmtBytes, loaderLabel } from './lib.js'
@@ -114,6 +115,7 @@
   let splash = $state(typeof document !== 'undefined' && document.documentElement.getAttribute('data-motion') !== 'off')
   watchInstalls()
   watchGames()
+  watchClicks(() => prefs.sounds)
   loadAccounts()
   call('get_settings').then((s) => {
     prefs.theme = s.theme ?? 'dark'
@@ -123,6 +125,8 @@
     prefs.bg = s.bg_kind ?? 'stars'
     prefs.starDensity = s.bg_star_density ?? 3
     prefs.constDensity = s.bg_const_density ?? 3
+    prefs.hats = s.mascot_hats ?? true
+    prefs.sounds = s.ui_sounds ?? true
     applyTheme(prefs.theme)
     applyAccent(s.accent)
     applyColors(s.colors_light, s.colors_dark)

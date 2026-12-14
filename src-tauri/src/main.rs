@@ -225,7 +225,15 @@ fn default_settings() -> Settings {
 
 #[tauri::command]
 fn save_settings(core: Shared, settings: Settings) -> Res<()> {
-    core.settings.set(settings).map_err(s)
+    core.settings.set(settings).map_err(s)?;
+    // Turning Discord on or off, or changing what it shows, takes effect at once.
+    core.presence_refresh();
+    Ok(())
+}
+
+#[tauri::command]
+fn discord_available(core: Shared) -> bool {
+    core.discord_available()
 }
 
 /// Gives one pack the same per-pack settings as another (memory, Java, window). Nothing else about it changes.
@@ -743,6 +751,11 @@ fn set_cover_file(core: Shared, id: String, path: PathBuf) -> Res<()> {
 }
 
 #[tauri::command]
+fn set_cover_data(core: Shared, id: String, data: String) -> Res<()> {
+    core.set_cover_data(&id, &data).map_err(s)
+}
+
+#[tauri::command]
 fn set_cover_screenshot(core: Shared, id: String, name: String) -> Res<()> {
     core.set_cover_screenshot(&id, &name).map_err(s)
 }
@@ -1113,6 +1126,7 @@ fn delete_screenshot(core: Shared, id: String, name: String) -> Res<()> {
 
 fn main() {
     let core = Core::new().expect("could not start Berger core");
+    core.presence_refresh();
     tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().pubkey(updater_key().unwrap_or_default()).build())
         .manage(Arc::new(core))
@@ -1141,6 +1155,7 @@ fn main() {
             set_notes,
             set_cover_file,
             set_cover_screenshot,
+            set_cover_data,
             clear_cover,
             cover_data,
             duplicate_instance,
@@ -1167,6 +1182,7 @@ fn main() {
             open_folder,
             get_settings,
             save_settings,
+            discord_available,
             save_overrides,
             default_settings,
             copy_pack_settings,

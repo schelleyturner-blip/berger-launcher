@@ -3,9 +3,13 @@
 </script>
 
 <script>
+  import { prefs } from './store.svelte.js'
+  import { seasonNow, hatPieces } from './hats.js'
   // The Berger mascot: the burger itself, with a face on the top bun. Fifteen faces, each with its own small motion.
   // `face` picks one. `size` is the width in pixels. Motion stops when Animations are off or the system asks for less.
-  let { face = 'happy', size = 96, label = '' } = $props()
+  let { face = 'happy', size = 96, label = '', hat = true } = $props()
+  // A hat that matches the season, unless hats are turned off. The party face already has its own.
+  const hatBits = $derived(hat && prefs.hats && face !== 'party' ? hatPieces(seasonNow()) : [])
 
   const W = 22
   const C = { o: '#8a5a33', b: '#d9923a', k: '#f6d79a', l: '#6fae3b', y: '#f5c542', r: '#d9482e', q: '#6b3a1e', e: '#2b1d14', m: '#7a2118', t: '#e8736a', p: '#ef9a8a', u: '#8fd0ff', w: '#f4ead8', a: '#e8a33d', g: '#6fae3b', x: '#ef6f8a' }
@@ -63,6 +67,7 @@
   <svg viewBox="0 0 {W} 16" shape-rendering="crispEdges" width={size} height={(size * 16) / W}>
     <g class="all">
       {#each body as [x, y, fill]}<rect {x} {y} width="1" height="1" {fill} />{/each}
+      <g class="hat">{#each hatBits as [x, y, fill]}<rect {x} {y} width="1" height="1" {fill} />{/each}</g>
       <g class="eyes" class:blink={blinks}>{#each pieces(f.eyes) as [x, y, fill]}<rect {x} {y} width="1" height="1" {fill} />{/each}</g>
       {#each ['shut', 'heart', 'glasses', 'cross', 'brows', 'mouth'] as part}
         <g class={part}>{#each pieces(f[part]) as [x, y, fill]}<rect {x} {y} width="1" height="1" {fill} />{/each}</g>

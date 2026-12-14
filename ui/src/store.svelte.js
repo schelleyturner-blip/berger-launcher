@@ -165,7 +165,17 @@ export async function loadShell(withSummary = true) {
   shell.counts = (await call('pack_counts').catch(() => ({}))) ?? {}
   if (withSummary) shell.summary = (await call('resource_summary').catch(() => null)) ?? null
 }
-export const prefs = $state({ theme: 'dark', accent: 'cream', developer: false, dev_server: false, bg: 'stars', starDensity: 3, constDensity: 3 })
+export const prefs = $state({ theme: 'dark', accent: 'cream', developer: false, dev_server: false, bg: 'stars', starDensity: 3, constDensity: 3, hats: true, sounds: true })
+
+// Saves a change to the launcher settings from outside the Settings page (like the mascot's right-click menu).
+export async function savePref(patch) {
+  if ('mascot_hats' in patch) prefs.hats = patch.mascot_hats
+  if ('ui_sounds' in patch) prefs.sounds = patch.ui_sounds
+  try {
+    const cur = await call('get_settings')
+    await call('save_settings', { settings: { ...cur, ...patch } })
+  } catch (e) { say(String(e), true) }
+}
 
 // The top bar has room for a few small buttons and one main action. The screen that owns them sets them.
 export const bar = $state({ owner: '', utility: [], primary: null })

@@ -1,7 +1,7 @@
 <script>
   import Confirm from './Confirm.svelte'
   import { call, onDrop, loaderLabel, kinds, fmtSize, fmtTime, trustMeta, trustText } from './lib.js'
-  import { installs, games, say, play, ui, setBar, activeAccount } from './store.svelte.js'
+  import { installs, games, say, play, ui, setBar, activeAccount, stopGame } from './store.svelte.js'
   import Cover from './Cover.svelte'
   import Mascot from './Mascot.svelte'
   import PackEdit from './PackEdit.svelte'
@@ -17,12 +17,18 @@
   import Servers from './Servers.svelte'
   import Health from './Health.svelte'
   import ShareDialog from './ShareDialog.svelte'
+  import Faster from './Faster.svelte'
+  import Deps from './Deps.svelte'
   import Icon from './Icon.svelte'
 
   let { pack, onbrowse, onupgrade, onaccount, onopen, onrefresh, ondeleted } = $props()
   let shareOpen = $state(false)
 
   let tab = $state('mod')
+  let fasterOpen = $state(false)
+  let depsOpen = $state(false)
+  // Berger can ask this page to open on a tab, for example the log after a crash.
+  $effect(() => { if (ui.packTab) { tab = ui.packTab; ui.packTab = null } })
   let items = $state([])
   let records = $state([])
   let updates = $state([])
@@ -181,15 +187,6 @@
   async function changelog(v) {
     log = (await call('version_info', { versionId: v.id }).catch(() => null))?.changelog || 'No changelog.'
   }
-  async function faster() {
-    busy = true
-    try {
-      const r = await call('speed_pack', { id: pack.id })
-      say(r.installed.length ? `Added ${r.installed.join(', ')}.` : 'Those mods are already in.')
-      await load()
-    } catch (e) { say(String(e), true) }
-    busy = false
-  }
   async function exportPack() {
     try { const p = await call('export_mrpack', { id: pack.id }); say('Saved a modpack file in the pack folder: ' + p.split(/[\\/]/).pop()); call('open_folder', { id: pack.id, sub: '' }) } catch (e) { say(String(e), true) }
   }
@@ -224,11 +221,13 @@
   $effect(() => {
     setBar('pack', {
       utility: [{ label: 'Share', icon: 'share', run: () => (shareOpen = true) }, { label: 'Audit mods', icon: 'audit', run: () => (auditOpen ? (auditOpen = false) : openAudit()) }, { label: 'Frame cost', icon: 'frame', run: () => (frameOpen = !frameOpen) }, { label: 'Upgrade to a new version', icon: 'upgrade', run: () => onupgrade(pack) }, { label: 'Export as .mrpack', icon: 'export', more: true, run: exportPack }],
-      primary: running ? { label: 'Stop', run: () => call('kill_game', { id: pack.id }) } : { label: 'Play', disabled: !ready, run: () => play(pack, onaccount) }
+      primary: running ? { label: 'Stop', run: () => stopGame(pack.id) } : { label: 'Play', disabled: !ready, run: () => play(pack, onaccount) }
     })
   })
 </script>
 
+{#if depsOpen}<Deps {pack} ondone={load} onclose={() => (depsOpen = false)} />{/if}
+{#if fasterOpen}<Faster {pack} {ov} onsave={setOv} ondone={load} onclose={() => (fasterOpen = false)} />{/if}
 {#if shareOpen}<ShareDialog {pack} onclose={() => (shareOpen = false)} />{/if}
 
 <section class="page">
@@ -246,7 +245,7 @@
     </div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end">
       <button class="btn" onclick={() => onbrowse(pack)}>+ Add from Browse</button>
-      {#if pack.loader !== 'vanilla'}<button class="btn" disabled={busy} onclick={faster} title="Adds Sodium, Lithium and other performance mods that fit this pack">Make it faster</button>{/if}
+      <button class="btn" disabled={busy || running} onclick={() => (fasterOpen = true)} title="Checks memory, Java flags and performance mods for this pack">Make it faster</button>
       <button class="btn" onclick={() => call('open_folder', { id: pack.id })}>Open folder</button>
     </div>
   </div>
@@ -291,9 +290,14 @@
 
   <div class="tabs">
     {#each tabs as [k, label]}<button class:on={tab === k} onclick={() => (tab = k)}>{label}</button>{/each}
-    <button class="trash" title={running ? 'Close the game first' : 'Delete this instance'} aria-label="Delete instance" disabled={!!running} onclick={() => (deleting = true)}>
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg>
+    <span class="acts">
+    <button class="deps" title="Check what this pack's mods need" aria-label="Check needed mods" onclick={() => (depsOpen = true)}>
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="2.5" /><circle cx="18" cy="6" r="2.5" /><circle cx="12" cy="18" r="2.5" /><path d="M8 7.5l3 8M16 7.5l-3 8" /></svg>
     </button>
+      <button class="trash" title={running ? 'Close the game first' : 'Delete this instance'} aria-label="Delete instance" disabled={!!running} onclick={() => (deleting = true)}>
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg>
+    </button>
+    </span>
   </div>
 
   {#if deleting}
@@ -439,7 +443,10 @@
   .cl{margin:0;padding:10px;background:var(--bg-sidebar);border-radius:6px;font-size:12px;white-space:pre-wrap;max-height:160px;overflow:auto}
   .link{background:none;border:0;padding:0;color:var(--text-1);text-decoration:underline;font-size:12px}
   .overlay{position:fixed;inset:0;left:240px;background:color-mix(in srgb,var(--bg-base) 88%,transparent);border:2px dashed var(--accent);display:flex;align-items:center;justify-content:center;text-align:center;font-size:18px;z-index:40;pointer-events:none}
-  .tabs .trash{margin-left:auto;color:var(--bad);padding:0 0 9px}
+  .tabs .acts{margin-left:auto;display:flex;gap:14px;flex-shrink:0}
+  .tabs .deps{padding:0 0 9px;color:var(--text-2)}
+  .tabs .deps:hover{color:var(--text-1)}
+  .tabs .trash{color:var(--bad);padding:0 0 9px}
   .tabs .trash:hover{color:var(--bad);opacity:.8}
   .tabs .trash:disabled{opacity:.35}
 </style>

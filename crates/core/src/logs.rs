@@ -157,6 +157,74 @@ pub fn explain(log: &str) -> Vec<Finding> {
     out
 }
 
+/// What went wrong in the game that just closed, gathered for the crash screen.
+#[derive(Debug, Serialize, PartialEq)]
+pub struct CrashInfo {
+    /// The crash report or log this came from, as the Logs tab names it. Empty if there was nothing to read.
+    pub source: String,
+    pub findings: Vec<Finding>,
+    /// Mods the crash report names, like "Sodium (sodium)".
+    pub suspects: Vec<String>,
+    /// The few lines that say what failed, in the order they appear.
+    pub key_lines: Vec<String>,
+    /// A plain text version for pasting into a help chat.
+    pub report: String,
+}
+
+fn cut(s: &str, max: usize) -> String {
+    let t = s.trim();
+    if t.chars().count() <= max { t.to_owned() } else { format!("{}...", t.chars().take(max).collect::<String>()) }
+}
+
+/// Builds the crash summary from a log's text. Kept apart from the file reading so it can be tested.
+pub fn summarize(source: &str, text: &str) -> CrashInfo {
+    let findings = explain(text);
+    let suspects: Vec<String> = text
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("Suspected Mods:"))
+        .map(|list| list.split("),").map(str::trim).filter(|m| !m.is_empty() && !m.eq_ignore_ascii_case("none")).map(|m| if m.contains('(') && !m.ends_with(')') { format!("{m})") } else { m.to_owned() }).collect())
+        .unwrap_or_default();
+    let mut key_lines: Vec<String> = vec![];
+    for l in text.lines() {
+        let t = l.trim();
+        let hit = t.starts_with("Caused by:") || t.starts_with("Description:") || t.contains("/FATAL]") || t.contains("/ERROR]") && (t.contains("Exception") || t.contains("Error")) || t.starts_with("java.lang.") && t.contains("Error");
+        if hit {
+            let c = cut(t, 200);
+            if !key_lines.contains(&c) {
+                key_lines.push(c);
+            }
+        }
+        if key_lines.len() >= 8 {
+            break;
+        }
+    }
+    let mut report = format!("Berger crash report\nFrom: {}\n", if source.is_empty() { "(no log found)" } else { source });
+    for f in &findings {
+        report.push_str(&format!("\n{}\n{}\n", f.title, f.detail));
+    }
+    if !key_lines.is_empty() {
+        report.push_str("\nKey lines:\n");
+        for l in &key_lines {
+            report.push_str(&format!("  {l}\n"));
+        }
+    }
+    CrashInfo { source: source.to_owned(), findings, suspects, key_lines, report }
+}
+
+/// Looks at the newest crash report (if one was written in the last 10 minutes), else the end of latest.log.
+pub fn crash_info(pack: &Path) -> CrashInfo {
+    let now = std::time::SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let files = list(pack);
+    let pick = files.iter().find(|f| f.kind == "crash" && now.saturating_sub(f.modified) < 600).or_else(|| files.iter().find(|f| f.name == "logs/latest.log"));
+    match pick {
+        Some(f) => match read(pack, &f.name) {
+            Ok(text) => summarize(&f.name, &text),
+            Err(_) => summarize("", ""),
+        },
+        None => summarize("", ""),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -259,5 +327,32 @@ mod tests {
         assert!(f[0].detail.starts_with("Sodium (sodium), Create (create)"));
         assert!(explain("Suspected Mods: None").is_empty());
         assert!(explain("\tSuspected Mods: NONE").is_empty());
+    }
+
+    #[test]
+    fn a_crash_is_boiled_down_to_the_few_lines_that_matter() {
+        let log = "Description: Ticking entity\nSuspected Mods: Sodium (sodium), Create (create)\n[10:00:00] [main/ERROR]: Unhandled Exception in thread\nCaused by: java.lang.NullPointerException: x\nCaused by: java.lang.NullPointerException: x\n[10:00:01] [main/INFO]: fine";
+        let c = summarize("crash-reports/crash-1.txt", log);
+        assert_eq!(c.suspects, vec!["Sodium (sodium)".to_string(), "Create (create)".to_string()]);
+        // The repeated line is listed once, and the harmless INFO line is left out.
+        assert_eq!(c.key_lines.iter().filter(|l| l.starts_with("Caused by:")).count(), 1);
+        assert!(!c.key_lines.iter().any(|l| l.contains("INFO")));
+        assert!(c.report.contains("crash-reports/crash-1.txt") && c.report.contains("Key lines:"));
+        // Nothing to read still gives a calm, empty summary.
+        let e = summarize("", "");
+        assert!(e.findings.is_empty() && e.suspects.is_empty() && e.report.contains("(no log found)"));
+    }
+
+    #[test]
+    fn a_stale_crash_report_is_not_blamed_for_a_new_exit() {
+        let d = std::env::temp_dir().join(format!("berger-crash-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(d.join("logs")).unwrap();
+        fs::write(d.join("logs/latest.log"), "OutOfMemoryError").unwrap();
+        let c = crash_info(&d);
+        assert_eq!(c.source, "logs/latest.log");
+        assert_eq!(c.findings[0].title, "Ran out of memory");
+        assert_eq!(crash_info(&d.join("nothing")).source, "");
+        let _ = fs::remove_dir_all(&d);
     }
 }

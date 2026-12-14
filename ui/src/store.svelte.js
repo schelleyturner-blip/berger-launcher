@@ -31,12 +31,27 @@ export function watchGames() {
     l.push(line)
     if (l.length > 500) l.splice(0, l.length - 500)
   })
-  listen('game-exit', ({ id, code }) => {
+  listen('game-exit', async ({ id, code }) => {
     games.running[id] = false
-    speak('back', 9000)
-    if (code) say(`The game closed with code ${code}. Check the Logs tab.`, true)
+    // Pressing Stop ends the game on purpose, which looks like a crash from the outside. That is not one.
+    const onPurpose = stopping.delete(id)
+    if (!code || onPurpose) { speak('back', 9000); return }
+    speak('crash', 9000, 'sad')
+    const info = (await call('crash_info', { id }).catch(() => null)) ?? null
+    crash.id = id
+    crash.code = code
+    crash.info = info
   })
 }
+
+// Games Berger was asked to stop. When one of them exits, it is not shown as a crash.
+const stopping = new Set()
+export function stopGame(id) {
+  stopping.add(id)
+  return call('kill_game', { id }).then((ok) => { if (!ok) stopping.delete(id); return ok })
+}
+// The game that just crashed, and what Berger found out about it. `id` is null when there is nothing to show.
+export const crash = $state({ id: null, code: 0, info: null })
 
 // The mascot talks. `talk.text` is what the speech bubble shows and `talk.face` is the face to make while it does.
 // Both clear on their own after a few seconds.
@@ -105,7 +120,8 @@ export async function loadCover(p, force = false) {
   covers[p.id] = (await call('cover_data', { id: p.id }).catch(() => null)) ?? null
 }
 // Set while someone is choosing a cover, so a dropped picture becomes the cover instead of a pack file.
-export const ui = $state({ coverDrop: false, frameDrop: false, appUpdate: false })
+// packTab asks the pack page to open on one of its tabs (for example 'logs'). The page takes it and clears it.
+export const ui = $state({ coverDrop: false, frameDrop: false, appUpdate: false, packTab: null })
 
 // Update notices. Mod updates in your packs, and a newer Berger version. Both can be turned off in Settings.
 export const notes = $state({ items: [], open: false })

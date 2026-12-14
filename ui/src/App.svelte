@@ -17,10 +17,11 @@
   import Skins from './Skins.svelte'
   import AppUpdate from './AppUpdate.svelte'
   import StorageGate from './StorageGate.svelte'
+  import CrashWindow from './CrashWindow.svelte'
   import { setWall } from './wall.js'
   import Sky from './Sky.svelte'
   import { call, applyAccent, applyTheme, applyColors, applyMotion, resolveTheme, fmtBytes, loaderLabel } from './lib.js'
-  import { toast, notes, bar, shell, prefs, packStatus, loadShell, checkUpdates, ui, watchInstalls, watchGames, loadAccounts, activeAccount } from './store.svelte.js'
+  import { toast, notes, bar, shell, prefs, packStatus, loadShell, checkUpdates, ui, watchInstalls, watchGames, loadAccounts, activeAccount, crash } from './store.svelte.js'
 
   let screen = $state('home')
   // The very first run, or a missing drive, is dealt with before anything else is shown.
@@ -49,6 +50,9 @@
   const openUpgrade = (p) => { pack = p; screen = 'upgrade' }
   // The new pack from an upgrade is not in the list yet, so reload the list before opening it.
   const openNew = async (id) => { packs = (await call('list_instances').catch(() => packs)) ?? packs; openById(id) }
+  const crashPack = $derived(packs.find((p) => p.id === crash.id))
+  const closeCrash = () => { crash.id = null; crash.info = null }
+  const showCrash = (tab) => { const p = crashPack; closeCrash(); if (p) { openPack(p); ui.packTab = tab } }
   const afterDelete = async () => { await refresh(); pack = null; screen = 'home' }
   const openBrowse = (p) => { pack = p; screen = 'browse' }
   const openById = (id) => { const p = packs.find((x) => x.id === id); if (p) openPack(p) }
@@ -269,6 +273,7 @@
     </main>
   </div>
   {#if palette}<Palette {packs} screens={nav.filter((n) => n[0] !== 'upgrade').concat([['accounts', 'Accounts']])} onpick={go} onclose={() => (palette = false)} />{/if}
+  {#if crash.id && crashPack}<CrashWindow pack={crashPack} code={crash.code} info={crash.info} onclose={closeCrash} onlogs={() => showCrash('logs')} onhealth={() => showCrash('health')} />{/if}
   {#if gate}<StorageGate status={gate} onclose={() => (gate = null)} />{/if}
   {#if ui.appUpdate}<AppUpdate onclose={() => (ui.appUpdate = false)} />{/if}
   {#if toast.text}<div class="toast" role="status">{toast.text}</div>{/if}

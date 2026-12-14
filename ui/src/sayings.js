@@ -160,10 +160,20 @@ const angry = [
 const mad = ['Still mad.', 'Hmph.', 'I am ignoring you.', 'Not yet, {name}.', 'Go away. A little.']
 const calm = ['Okay. I am calm now. Sorry.', 'Fine, I forgive you. Gently, though.', 'Deep breath. Back to normal.']
 
-export const sayings = { hello: [...morning, ...afternoon, ...evening, ...late, ...anytime], joke: jokes, launch, back, tickle, dizzy, angry, mad, calm }
+// When a game closes badly. Gentle, never blaming.
+const crashed = [
+  'Oh no. That one closed on its own. I looked into it.',
+  'Ouch, {name}. Do not worry, I checked what went wrong.',
+  'The game fell over. It happens to everyone.',
+  'That was not you. I put what I found in the box.',
+  'Rough landing. Let me show you what I saw.',
+  'It crashed, but we can fix it. Take a look.'
+]
+
+export const sayings = { crash: crashed, hello: [...morning, ...afternoon, ...evening, ...late, ...anytime], joke: jokes, launch, back, tickle, dizzy, angry, mad, calm }
 export const total = Object.values(sayings).reduce((n, a) => n + a.length, 0)
 
-const faces = { hello: ['happy', 'wink', 'happy'], joke: ['laugh', 'wink'], launch: ['excited', 'cool'], back: ['happy', 'passed'], tickle: ['laugh', 'wink', 'love', 'happy', 'excited'], dizzy: ['dizzy'], angry: ['angry'], mad: ['angry'], calm: ['happy'] }
+const faces = { crash: ['sad', 'worried'], hello: ['happy', 'wink', 'happy'], joke: ['laugh', 'wink'], launch: ['excited', 'cool'], back: ['happy', 'passed'], tickle: ['laugh', 'wink', 'love', 'happy', 'excited'], dizzy: ['dizzy'], angry: ['angry'], mad: ['angry'], calm: ['happy'] }
 export const faceFor = (kind) => { const f = faces[kind] ?? ['happy']; return f[Math.floor(Math.random() * f.length)] }
 
 // Hellos lean toward the time of day, with a few that fit any time mixed in.

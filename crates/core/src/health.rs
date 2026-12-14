@@ -112,6 +112,74 @@ pub async fn check(mr: &Modrinth, inst: &Instance, dir: &Path) -> Result<Health>
     Ok(evaluate(inst, &Data { mods, titles, jars }))
 }
 
+/// One mod a pack needs and does not have working.
+#[derive(Debug, Serialize, PartialEq)]
+pub struct Need {
+    pub project_id: String,
+    pub title: String,
+    pub icon: Option<String>,
+    /// The mods in this pack that asked for it.
+    pub needed_by: Vec<String>,
+    /// "missing" (not in the pack) or "off" (in the pack, but switched off).
+    pub state: &'static str,
+    /// For "off": the file to switch back on.
+    pub file: Option<String>,
+    /// Whether Modrinth has a build of it for this pack's Minecraft version and loader.
+    pub available: bool,
+}
+
+/// The required dependencies of every switched-on mod that are not themselves switched on. Plain logic, no network.
+pub fn find_needs(mods: &[(Record, bool, Option<Version>)]) -> Vec<(String, Vec<String>, &'static str, Option<String>)> {
+    let on: HashSet<&str> = mods.iter().filter(|(_, on, _)| *on).map(|(r, _, _)| r.project_id.as_str()).collect();
+    let mut out: Vec<(String, Vec<String>, &'static str, Option<String>)> = vec![];
+    for (rec, is_on, ver) in mods {
+        let (true, Some(v)) = (*is_on, ver) else { continue };
+        for dep in v.dependencies.iter().filter(|d| d.dependency_type == "required") {
+            let Some(p) = &dep.project_id else { continue };
+            if on.contains(p.as_str()) {
+                continue;
+            }
+            let off = mods.iter().find(|(r, on, _)| !*on && r.project_id == *p).map(|(r, _, _)| r.file.clone());
+            match out.iter_mut().find(|n| n.0 == *p) {
+                Some(n) => {
+                    if !n.1.contains(&rec.title) {
+                        n.1.push(rec.title.clone());
+                    }
+                }
+                None => out.push((p.clone(), vec![rec.title.clone()], if off.is_some() { "off" } else { "missing" }, off)),
+            }
+        }
+    }
+    out
+}
+
+/// Asks Modrinth about what a pack needs: names, icons, and whether each missing mod can be had for this pack.
+pub async fn needs(mr: &Modrinth, inst: &Instance, dir: &Path) -> Result<Vec<Need>> {
+    let records: Vec<(Record, bool)> = install::load(dir).into_iter().filter(|r| r.kind == Kind::Mod).filter_map(|r| install::on_disk(dir, &r).map(|(_, on)| (r, on))).collect();
+    let mut versions: Vec<Option<Version>> = vec![];
+    for chunk in records.chunks(8) {
+        let calls: Vec<_> = chunk.iter().map(|(r, _)| mr.version(&r.version_id)).collect();
+        versions.extend(join_all(calls).await.into_iter().map(Result::ok));
+    }
+    let mods: Vec<(Record, bool, Option<Version>)> = records.into_iter().zip(versions).map(|((r, on), v)| (r, on, v)).collect();
+    let raw = find_needs(&mods);
+    let ids: Vec<String> = raw.iter().map(|n| n.0.clone()).collect();
+    let infos = mr.projects(&ids).await.unwrap_or_default();
+    let loaders: Vec<String> = if inst.loader == "quilt" { vec!["quilt".into(), "fabric".into()] } else { vec![inst.loader.clone()] };
+    let found = join_all(raw.iter().map(|(p, ..)| async { mr.versions_for(p, &loaders, &inst.mc_version).await.map(|v| !v.is_empty()).unwrap_or(false) })).await;
+    let mut out: Vec<Need> = raw
+        .into_iter()
+        .zip(found)
+        .map(|((project_id, needed_by, state, file), available)| {
+            let info = infos.iter().find(|i| i.id == project_id);
+            let title = info.map(|i| i.title.clone()).or_else(|| mods.iter().find(|(r, _, _)| r.project_id == project_id).map(|(r, _, _)| r.title.clone())).unwrap_or_else(|| project_id.clone());
+            Need { icon: info.and_then(|i| install::icon_of(&i.icon_url)), project_id, title, needed_by, state, file, available: available || state == "off" }
+        })
+        .collect();
+    out.sort_by_key(|a| a.title.to_lowercase());
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -172,5 +240,26 @@ mod tests {
         assert_eq!(evaluate(&inst("quilt"), &d).score, 100);
         let many: Vec<_> = (0..20).map(|i| (rec(&format!("m{i}"), &format!("{i}.jar")), true, Some(ver(&["forge"], &[], &[])))).collect();
         assert_eq!(evaluate(&inst("fabric"), &Data { mods: many, titles: HashMap::new(), jars: vec![] }).score, 0);
+    }
+
+    #[test]
+    fn needs_list_what_is_missing_and_what_is_only_switched_off() {
+        let create = (rec("create", "create.jar"), true, Some(ver(&["fabric"], &["1.21.1"], &[("flywheel", "required"), ("lib", "required"), ("opt", "optional")])));
+        let other = (rec("other", "other.jar"), true, Some(ver(&["fabric"], &["1.21.1"], &[("lib", "required")])));
+        let lib = (rec("lib", "lib.jar"), false, None);
+        let n = find_needs(&[create, other, lib]);
+        // Flywheel is not in the pack at all. Lib is in the pack but turned off, and two mods want it.
+        let fly = n.iter().find(|x| x.0 == "flywheel").unwrap();
+        assert_eq!((fly.2, fly.3.clone()), ("missing", None));
+        let l = n.iter().find(|x| x.0 == "lib").unwrap();
+        assert_eq!((l.2, l.3.clone()), ("off", Some("lib.jar".to_string())));
+        assert_eq!(l.1, vec!["CREATE".to_string(), "OTHER".to_string()]);
+        // Optional extras are never asked for.
+        assert!(!n.iter().any(|x| x.0 == "opt"));
+        // A mod that is switched off asks for nothing, and a satisfied need is not listed.
+        let off = (rec("a", "a.jar"), false, Some(ver(&["fabric"], &["1.21.1"], &[("zzz", "required")])));
+        let have = (rec("lib", "lib.jar"), true, None);
+        let b = (rec("b", "b.jar"), true, Some(ver(&["fabric"], &["1.21.1"], &[("lib", "required")])));
+        assert!(find_needs(&[off, have, b]).is_empty());
     }
 }

@@ -855,6 +855,17 @@ fn files_read_version(core: Shared, id: String, name: String) -> Res<String> {
     core.files_read_version(&id, &name).map_err(s)
 }
 
+/// The mods this pack needs and does not have switched on, and whether each can be downloaded for this pack.
+#[tauri::command]
+async fn pack_needs(core: Shared<'_>, id: String) -> Res<Vec<berger_core::health::Need>> {
+    core.pack_needs(&id).await.map_err(s)
+}
+
+#[tauri::command]
+fn crash_info(core: Shared, id: String) -> Res<berger_core::logs::CrashInfo> {
+    core.crash_info(&id).map_err(s)
+}
+
 #[tauri::command]
 fn list_logs(core: Shared, id: String) -> Res<Vec<LogFile>> {
     core.logs(&id).map_err(s)
@@ -920,6 +931,12 @@ struct SpeedResult {
 #[tauri::command]
 async fn speed_pack(core: Shared<'_>, id: String) -> Res<SpeedResult> {
     core.install_speed_pack(&id).await.map(|(installed, skipped)| SpeedResult { installed, skipped }).map_err(s)
+}
+
+/// What "Make it faster" would change for this pack. Nothing is changed until the person says so.
+#[tauri::command]
+async fn speed_plan(core: Shared<'_>, id: String) -> Res<berger_core::speedup::Plan> {
+    core.speed_plan(&id).await.map_err(s)
 }
 
 #[tauri::command]
@@ -1176,6 +1193,8 @@ fn main() {
             restore_backup,
             delete_backup,
             list_logs,
+            crash_info,
+            pack_needs,
             read_log,
             set_tags,
             shared_folders,
@@ -1187,6 +1206,7 @@ fn main() {
             version_info,
             pack_health,
             speed_pack,
+            speed_plan,
             check_mrpack,
             import_mrpack,
             install_modrinth_pack,

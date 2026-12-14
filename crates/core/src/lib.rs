@@ -32,6 +32,7 @@ pub mod screens;
 pub mod settings;
 pub mod skinlib;
 pub mod server;
+pub mod speedup;
 pub mod share;
 pub mod upgrade;
 pub mod usage;
@@ -323,6 +324,16 @@ impl Core {
         Ok((shown, findings))
     }
 
+    /// Mods this pack needs and does not have switched on.
+    pub async fn pack_needs(&self, id: &str) -> Result<Vec<health::Need>> {
+        health::needs(&self.modrinth, &self.instances.get(id)?, &self.instances.dir(id)?).await
+    }
+
+    /// What went wrong in the game that just closed.
+    pub fn crash_info(&self, id: &str) -> Result<logs::CrashInfo> {
+        Ok(logs::crash_info(&self.instances.dir(id)?))
+    }
+
     // ---- Modrinth depth ----
 
     /// Drop-ins: ask Modrinth who each new jar is, so it can be updated later.
@@ -373,6 +384,41 @@ impl Core {
             }
         }
         Ok((done, skipped))
+    }
+
+    /// What "Make it faster" would do for a pack, without changing anything: the memory setting, the Java flags,
+    /// and which performance mods fit this pack's Minecraft version and loader.
+    pub async fn speed_plan(&self, id: &str) -> Result<speedup::Plan> {
+        let inst = self.instances.get(id)?;
+        let dir = self.instances.dir(id)?;
+        let mod_count = self.list_content(id, content::Kind::Mod)?.len();
+        let total = settings::total_memory_mb();
+        let eff = self.settings.get().resolve(&inst.overrides);
+        let have: Vec<install::Record> = install::load(&dir).into_iter().filter(|r| r.kind == content::Kind::Mod && install::on_disk(&dir, r).is_some()).collect();
+        let loaders: Vec<String> = vec![inst.loader.clone()];
+        let wanted = speedup::catalog(&inst.loader);
+        let looked = futures::future::join_all(wanted.iter().map(|c| async {
+            let info = self.modrinth.project(c.slug).await.ok();
+            let ok = !self.modrinth.versions_for(c.slug, &loaders, &inst.mc_version).await.map(|v| v.is_empty()).unwrap_or(true);
+            (info, ok)
+        }))
+        .await;
+        let titles: Vec<String> = have.iter().map(|r| r.title.to_lowercase()).collect();
+        let mods = wanted
+            .iter()
+            .zip(looked)
+            .map(|(c, (info, ok))| {
+                let id_have = info.as_ref().is_some_and(|i| have.iter().any(|r| r.project_id == i.id));
+                speedup::Item {
+                    slug: c.slug.to_owned(),
+                    title: info.as_ref().map(|i| i.title.clone()).unwrap_or_else(|| c.slug.to_owned()),
+                    why: c.why.to_owned(),
+                    icon: info.as_ref().and_then(|i| install::icon_of(&i.icon_url)),
+                    state: speedup::state_of(c, id_have, &titles, ok),
+                }
+            })
+            .collect();
+        Ok(speedup::plan(mod_count, total, eff.memory_mb, &eff.jvm_preset, mods))
     }
 
     pub fn check_mrpack(&self, path: &Path) -> Result<mrpack::PackReport> {

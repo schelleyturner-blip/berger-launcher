@@ -1,7 +1,7 @@
 <script>
   import { tick } from 'svelte'
   import { call, loaderLabel, onDrop, fmtTime, fmtDate } from './lib.js'
-  import { installs, games, say, play, notes, shell, packStatus, setBar, talk, poke, greet, accounts } from './store.svelte.js'
+  import { installs, games, say, play, notes, shell, packStatus, setBar, talk, poke, greet, accounts, stopGame } from './store.svelte.js'
   import Cover from './Cover.svelte'
   import FromCode from './FromCode.svelte'
   import PackIcon from './PackIcon.svelte'
@@ -253,7 +253,7 @@
 
   {#snippet action(p, e, ready)}
     {#if games.running[p.id]}
-      <button class="btn lg play" onclick={() => call('kill_game', { id: p.id })}>Stop</button>
+      <button class="btn lg play" onclick={() => stopGame(p.id)}>Stop</button>
     {:else if e?.state === 'error'}
       <button class="btn lg play" onclick={() => call('install_game', { id: p.id })}>Retry</button>
     {:else if ready}

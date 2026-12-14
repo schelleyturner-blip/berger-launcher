@@ -19,9 +19,11 @@
   import ShareDialog from './ShareDialog.svelte'
   import Faster from './Faster.svelte'
   import Deps from './Deps.svelte'
+  import ModpackUpdate from './ModpackUpdate.svelte'
+  import PackStats from './PackStats.svelte'
   import Icon from './Icon.svelte'
 
-  let { pack, onbrowse, onupgrade, onaccount, onopen, onrefresh, ondeleted } = $props()
+  let { pack, onbrowse, onupgrade, onaccount, onopen, onrefresh, ondeleted, ontimeline } = $props()
   let shareOpen = $state(false)
 
   let tab = $state('mod')
@@ -249,6 +251,9 @@
       <button class="btn" onclick={() => call('open_folder', { id: pack.id })}>Open folder</button>
     </div>
   </div>
+
+  <ModpackUpdate {pack} onopen={(p) => { onrefresh?.(); onopen?.(p) }} />
+  <PackStats {pack} {ontimeline} />
 
   {#if prog?.state === 'running' || finishing}
     <div class="card status eatrow">

@@ -18,6 +18,7 @@
   import AppUpdate from './AppUpdate.svelte'
   import StorageGate from './StorageGate.svelte'
   import CrashWindow from './CrashWindow.svelte'
+  import Timeline from './Timeline.svelte'
   import { setWall } from './wall.js'
   import Sky from './Sky.svelte'
   import { call, applyAccent, applyTheme, applyColors, applyMotion, resolveTheme, fmtBytes, loaderLabel } from './lib.js'
@@ -40,11 +41,12 @@
     ['browse', 'Browse', 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z'],
     ['upgrade', 'Upgrade Center', 'M12 19V5M5 12l7-7 7 7'],
     ['skins', 'Skins', 'M12 4a3 3 0 1 0 0 6a3 3 0 0 0 0-6zM5 20c0-4 3-6 7-6s7 2 7 6'],
+    ['timeline', 'Timeline', 'M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18zM12 7v5l3 2'],
     ['screens', 'Screenshots', 'M4 5h16v14H4zM4 15l5-5 4 4 3-3 4 4'],
     ['settings', 'Settings', 'M4 7h9M17 7h3M4 12h3M11 12h9M4 17h11M19 17h1M13 7a2 2 0 1 0 4 0a2 2 0 1 0-4 0M7 12a2 2 0 1 0 4 0a2 2 0 1 0-4 0M15 17a2 2 0 1 0 4 0a2 2 0 1 0-4 0']
   ]
   const devNav = ['developer', 'Developer', 'M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16']
-  const crumbName = { developer: 'Developer', home: 'Home', accounts: 'Accounts', skins: 'Skins', screens: 'Screenshots', settings: 'Settings' }
+  const crumbName = { developer: 'Developer', home: 'Home', accounts: 'Accounts', skins: 'Skins', screens: 'Screenshots', timeline: 'Timeline', settings: 'Settings' }
 
   const openPack = (p) => { pack = p; screen = 'pack' }
   const openUpgrade = (p) => { pack = p; screen = 'upgrade' }
@@ -264,10 +266,11 @@
       {:else if screen === 'developer'}<Developer {packs} />
       {:else if screen === 'skins'}<Skins onaccount={() => (screen = 'accounts')} />
       {:else if screen === 'screens'}<Screenshots />
+      {:else if screen === 'timeline'}<Timeline {packs} />
       {:else if screen === 'browse'}{#key pack?.id}<Browse {pack} {packs} onhome={() => (screen = 'home')} onpick={(id) => (pack = packs.find((p) => p.id === id) ?? pack)} />{/key}
       {:else if screen === 'settings'}<Settings />
       {:else if pack}
-        {#if screen === 'pack'}{#key pack.id}<Pack {pack} onbrowse={openBrowse} onupgrade={openUpgrade} onaccount={() => (screen = 'accounts')} onopen={openPack} onrefresh={refresh} ondeleted={afterDelete} />{/key}
+        {#if screen === 'pack'}{#key pack.id}<Pack {pack} onbrowse={openBrowse} onupgrade={openUpgrade} onaccount={() => (screen = 'accounts')} onopen={openPack} onrefresh={refresh} ondeleted={afterDelete} ontimeline={() => (screen = 'timeline')} />{/key}
         {:else}{#key pack.id}<Upgrade {pack} onback={() => openPack(pack)} onopen={openNew} />{/key}{/if}
       {/if}
     </main>

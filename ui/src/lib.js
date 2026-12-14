@@ -5,7 +5,7 @@ const defaults = {
   accent: 'cream', theme: 'dark', ping_servers: true, memory_mb: 4096, jvm_preset: 'default', jvm_args: '', java_path: null, max_downloads: 8,
   width: 1280, height: 720, fullscreen: false, after_launch: 'keep', show_console: false,
   pre_launch: '', wrapper: '', post_exit: '', env: '', check_updates: true,
-  client_id: '', show_snapshots: false, hide_curseforge: false, crash_reports: false, max_backups: 10, notify_mods: true,
+  client_id: '', show_snapshots: false, hide_curseforge: false, crash_reports: false, max_backups: 10, backup_first: true, notify_mods: true,
   audit_offline: false, block_flagged: false, curseforge_proxy: '',
   sync_options: false, sync_servers: false, sync_resourcepacks: false, keep_tweaks: false, developer: false, dev_server: false, colors_light: {}, colors_dark: {}, animations: true,
   bg_kind: 'stars', bg_style: 'dithered', bg_pixel: 'chunky', bg_contrast: 70, bg_veil: 55, bg_pixelate: false, bg_star_density: 3, bg_const_density: 3
@@ -191,6 +191,9 @@ const mock = {
   speed_plan: () => ({ ram: { current_mb: 2048, suggested_mb: 6144, total_mb: 16384, mod_count: 84, verdict: 'raise' }, flags: { current: 'default', suggested: 'optimized', change: true }, mods: [{ slug: 'sodium', title: 'Sodium', why: 'Draws the world much faster. The biggest FPS gain.', state: 'have' }, { slug: 'lithium', title: 'Lithium', why: 'Makes game logic faster, so less lag in big worlds.', state: 'add' }, { slug: 'ferrite-core', title: 'FerriteCore', why: 'Uses less memory.', state: 'add' }, { slug: 'modernfix', title: 'ModernFix', why: 'Faster loading and less memory.', state: 'add' }, { slug: 'immediatelyfast', title: 'ImmediatelyFast', why: 'Faster menus, text and the hotbar.', state: 'none' }, { slug: 'entityculling', title: 'Entity Culling', why: 'Skips drawing mobs you cannot see.', state: 'add' }] }),
   crash_info: () => ({ source: 'crash-reports/crash-2026-12-13_16.40.txt', findings: [{ title: 'The crash points at', detail: 'Sodium (sodium), Create (create)\nTry turning it off in the Mods tab, or update it. "Find the crashing mod" in Health can confirm it.' }, { title: 'A mod is missing something it needs', detail: 'Mod ID: flywheel' }], suspects: ['Sodium (sodium)', 'Create (create)'], key_lines: ['Description: Rendering screen', 'Caused by: java.lang.NullPointerException: Cannot invoke "Object.hashCode()"'], report: 'Berger crash report\nFrom: crash-reports/crash-2026-12-13_16.40.txt\n' }),
   pack_needs: () => (typeof window !== 'undefined' && window.__needs === 'none' ? [] : [{ project_id: 'flywheel', title: 'Flywheel', icon: null, needed_by: ['Create'], state: 'missing', file: null, available: true }, { project_id: 'lib', title: 'Cloth Config API', icon: null, needed_by: ['Iris Shaders', 'Xaero Minimap'], state: 'off', file: 'cloth-config.jar', available: true }, { project_id: 'old', title: 'Oldie Library', icon: null, needed_by: ['Legacy Tools'], state: 'missing', file: null, available: false }]),
+  play_sessions: () => mockSessions(),
+  modpack_update: ({ id }) => (typeof window !== 'undefined' && window.__mp === 'none') || id !== 'survival' ? null : { title: 'Cozy Farm Pack', project_id: 'cozy', current: '1.2.0', latest: '1.3.0', version_id: 'v13', changelog: '## 1.3.0\n- Added Farmers Delight\n- Fixed the crash when opening the map\n- Updated Sodium' },
+  update_modpack: () => ({ id: 'cozy-farm-130', name: 'Cozy Farm Pack 1.3.0', loader: 'fabric', mc_version: '1.21.1', favorite: false, ready: false, overrides: {}, created: 2, tags: [], playtime_secs: 0 }),
   speed_pack: () => ({ installed: ['Sodium', 'Lithium'], skipped: ['modernfix'] }),
   check_mrpack: () => ({ name: 'Cool Pack', version: '1.2', mc_version: '1.21.1', loader: 'fabric', loader_version: '0.16.9', files: 84, overrides: 12, problems: [] }),
   pick_wallpaper_file: () => null,
@@ -376,6 +379,24 @@ export async function call(cmd, args = {}) {
 }
 
 // Events from Rust. In a plain browser, window.__emit(name, payload) fakes them for previews.
+// Made-up play history for browser previews: a few evenings a week, more on weekends, three packs.
+function mockSessions() {
+  if (typeof window !== 'undefined' && window.__sessions === 'none') return []
+  const out = []
+  const now = Math.floor(Date.now() / 1000)
+  let seed = 7
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647)
+  for (let d = 80; d >= 0; d--) {
+    const day = now - d * 86400
+    const wd = new Date(day * 1000).getDay()
+    if (rnd() < (wd === 0 || wd === 6 ? 0.85 : 0.45)) {
+      const start = Math.floor(day / 86400) * 86400 + (wd === 0 || wd === 6 ? 15 : 19) * 3600 + Math.floor(rnd() * 3600)
+      const pack = rnd() < 0.55 ? ['survival', 'Survival+'] : rnd() < 0.6 ? ['tech-pack', 'Tech Pack'] : ['cozy-farm', 'Cozy Farm']
+      out.push({ pack: pack[0], name: pack[1], start, secs: Math.floor(1800 + rnd() * 9000) })
+    }
+  }
+  return out
+}
 const fake = {}
 if (typeof window !== 'undefined') window.__emit = (name, payload) => (fake[name] ?? []).forEach((f) => f(payload))
 

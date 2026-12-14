@@ -168,6 +168,7 @@ impl Core {
             if let Ok(mut i) = core.instances.get(&id) {
                 i.playtime_secs += secs;
                 let _ = core.instances.save(&i);
+                crate::sessions::append(&core.dirs.root, crate::sessions::Session { pack: id.clone(), name: i.name.clone(), start: crate::auth::now().saturating_sub(secs), secs });
             }
             if let (Ok(i), Ok(dir)) = (core.instances.get(&id), core.instances.dir(&id)) {
                 core.game_sync(&i, &dir, false);

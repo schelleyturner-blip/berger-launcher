@@ -25,10 +25,12 @@ pub mod loader;
 pub mod minecraft;
 pub mod modrinth;
 pub mod mojang;
+pub mod modpack;
 pub mod mrpack;
 pub mod play;
 pub mod quickplay;
 pub mod screens;
+pub mod sessions;
 pub mod settings;
 pub mod skinlib;
 pub mod server;
@@ -240,6 +242,9 @@ impl Core {
 
     /// Quietly back a pack up before changing it. A failed backup never blocks the change.
     fn snapshot(&self, id: &str, reason: &str) {
+        if !self.settings.get().backup_first {
+            return;
+        }
         if let Ok(dir) = self.instances.dir(id) {
             let _ = backup::create(&dir, reason, self.settings.get().max_backups, false);
         }
@@ -427,19 +432,42 @@ impl Core {
 
     /// Downloads a Modrinth modpack's `.mrpack` file into Berger's temp folder and returns where it is.
     /// Takes the newest full release, or the newest version of any kind if there is no release.
-    pub async fn download_modpack(&self, project: &str) -> Result<std::path::PathBuf> {
+    pub async fn download_modpack(&self, project: &str) -> Result<(std::path::PathBuf, modrinth::Version)> {
         if project.is_empty() || !project.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
             return Err(Error::Other("That is not a Modrinth project.".into()));
         }
         let versions = self.modrinth.project_versions(project).await?;
-        let v = versions.iter().find(|v| v.version_type == "release").or_else(|| versions.first()).ok_or_else(|| Error::Other("That modpack has no versions yet.".into()))?;
+        let v = modpack::newest(&versions).ok_or_else(|| Error::Other("That modpack has no versions yet.".into()))?;
         let f = v.files.iter().find(|f| f.primary && f.filename.ends_with(".mrpack")).or_else(|| v.files.iter().find(|f| f.filename.ends_with(".mrpack"))).ok_or_else(|| Error::Other("That modpack is not in the Modrinth pack format, so Berger cannot install it.".into()))?;
         let dir = self.dirs.root.join("tmp");
         std::fs::create_dir_all(&dir)?;
         let id: String = v.id.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
         let path = dir.join(format!("{id}.mrpack"));
         download::fetch(&self.http, &download::File { url: f.url.clone(), path: path.clone(), sha1: f.hashes.get("sha1").cloned(), size: Some(f.size).filter(|s| *s > 0) }).await?;
-        Ok(path)
+        Ok((path, v.clone()))
+    }
+
+    /// Remember that a pack came from a Modrinth modpack, so a newer version of it can be found later.
+    pub fn save_modpack_link(&self, id: &str, project: &str, title: &str, v: &modrinth::Version) -> Result<()> {
+        modpack::save(&self.instances.dir(id)?, &modpack::Link { project_id: project.to_owned(), version_id: v.id.clone(), version_number: v.version_number.clone(), title: title.to_owned() })
+    }
+
+    /// Every play session, oldest first.
+    pub fn play_sessions(&self) -> Vec<sessions::Session> {
+        sessions::load(&self.dirs.root)
+    }
+
+    pub fn modpack_link(&self, id: &str) -> Option<modpack::Link> {
+        modpack::load(&self.instances.dir(id).ok()?)
+    }
+
+    /// A newer version of the modpack this pack was made from, if there is one. None for packs that did not come from a modpack.
+    pub async fn modpack_update(&self, id: &str) -> Result<Option<modpack::Update>> {
+        let Some(link) = modpack::load(&self.instances.dir(id)?) else { return Ok(None) };
+        let versions = self.modrinth.project_versions(&link.project_id).await?;
+        let Some(v) = modpack::newer(&versions, &link.version_id) else { return Ok(None) };
+        let changelog = self.modrinth.version(&v.id).await.ok().and_then(|f| f.changelog).unwrap_or_default();
+        Ok(Some(modpack::Update { title: link.title, project_id: link.project_id, current: link.version_number, latest: v.version_number.clone(), version_id: v.id.clone(), changelog }))
     }
 
     /// Step 1 of importing a modpack: make the pack. The files come in `finish_mrpack`.
@@ -778,6 +806,30 @@ mod tests {
         assert!(!url_allowed("https://microsoft.com.evil.io/"));
         assert!(!url_allowed("https://microsoft.com@evil.io/"));
         assert!(!url_allowed("file:///etc/passwd"));
+    }
+
+    #[test]
+    fn the_backup_before_changes_switch_is_honoured() {
+        let root = std::env::temp_dir().join(format!("berger-bf-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let core = Core::at(root.clone()).unwrap();
+        let inst = core.instances.create("B", "fabric", "1.21.1").unwrap();
+        let dir = core.instances.dir(&inst.id).unwrap();
+        std::fs::create_dir_all(dir.join("mods")).unwrap();
+        std::fs::write(dir.join("mods/a.jar"), b"x").unwrap();
+        assert!(core.settings.get().backup_first, "on by default");
+        core.snapshot(&inst.id, "test");
+        assert_eq!(core.backups(&inst.id).unwrap().len(), 1);
+        let mut s = core.settings.get();
+        s.backup_first = false;
+        core.settings.set(s).unwrap();
+        std::fs::write(dir.join("mods/b.jar"), b"y").unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        core.snapshot(&inst.id, "test two");
+        assert_eq!(core.backups(&inst.id).unwrap().len(), 1, "switched off: no new backup");
+        // A backup the person asks for is always made.
+        assert!(core.create_backup(&inst.id).unwrap().is_some());
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     fn is_send<T: Send>(_: T) {}

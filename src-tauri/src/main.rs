@@ -947,11 +947,43 @@ fn check_mrpack(core: Shared, path: PathBuf) -> Res<PackReport> {
 /// Gets a modpack from Modrinth and makes a pack out of it. The mods download in the background, like any new pack.
 #[tauri::command]
 async fn install_modrinth_pack(app: AppHandle, core: Shared<'_>, project: String) -> Res<Instance> {
-    let path = core.download_modpack(&project).await.map_err(s)?;
+    let (path, version) = core.download_modpack(&project).await.map_err(s)?;
     match core.begin_mrpack(&path) {
         Ok(inst) => {
+            let _ = core.save_modpack_link(&inst.id, &project, &inst.name, &version);
             start_install(app, core.inner().clone(), inst.id.clone(), Job::Modpack(path));
             Ok(inst)
+        }
+        Err(e) => {
+            let _ = std::fs::remove_file(&path);
+            Err(s(e))
+        }
+    }
+}
+
+#[tauri::command]
+fn play_sessions(core: Shared) -> Vec<berger_core::sessions::Session> {
+    core.play_sessions()
+}
+
+/// A newer version of the modpack this pack came from, or nothing.
+#[tauri::command]
+async fn modpack_update(core: Shared<'_>, id: String) -> Res<Option<berger_core::modpack::Update>> {
+    core.modpack_update(&id).await.map_err(s)
+}
+
+/// Gets the newest version of this pack's modpack as a NEW pack, and leaves the old one exactly as it is.
+#[tauri::command]
+async fn update_modpack(app: AppHandle, core: Shared<'_>, id: String) -> Res<Instance> {
+    let link = core.modpack_link(&id).ok_or_else(|| "This pack did not come from a Modrinth modpack.".to_string())?;
+    let (path, version) = core.download_modpack(&link.project_id).await.map_err(s)?;
+    match core.begin_mrpack(&path) {
+        Ok(inst) => {
+            let name = format!("{} {}", link.title, version.version_number);
+            let _ = core.rename_instance(&inst.id, &name);
+            let _ = core.save_modpack_link(&inst.id, &link.project_id, &link.title, &version);
+            start_install(app, core.inner().clone(), inst.id.clone(), Job::Modpack(path));
+            core.instances.get(&inst.id).map_err(s)
         }
         Err(e) => {
             let _ = std::fs::remove_file(&path);
@@ -1210,6 +1242,9 @@ fn main() {
             check_mrpack,
             import_mrpack,
             install_modrinth_pack,
+            modpack_update,
+            play_sessions,
+            update_modpack,
             installed_icons,
             server_catalog,
             server_config,

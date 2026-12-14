@@ -59,6 +59,8 @@ pub struct Settings {
     pub crash_reports: bool,
     /// How many automatic backups to keep per pack.
     pub max_backups: u32,
+    /// Save a backup of a pack's mods and settings before Berger changes them (install, update, remove, add files).
+    pub backup_first: bool,
     /// Tell me when mods in my packs have updates.
     pub notify_mods: bool,
     // Jar Audit
@@ -154,6 +156,7 @@ impl Default for Settings {
             hide_curseforge: false,
             crash_reports: false,
             max_backups: 10,
+            backup_first: true,
             notify_mods: true,
             audit_offline: false,
             block_flagged: false,

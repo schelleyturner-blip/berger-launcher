@@ -414,6 +414,10 @@
         <Toggle on={cfg.hide_curseforge} label="Hide CurseForge" onchange={(v) => set({ hide_curseforge: v })} />
       </div>
       <div class="field">
+        <div><div class="name">Back up before changes<Reset label="back up before changes" keys={['backup_first']} {cfg} {defaults} onreset={set} /></div><div class="hint">Berger saves your mods and mod settings before it installs, updates, removes or adds files. Worlds are not part of these backups. Backups you make yourself always work.</div></div>
+        <Toggle on={cfg.backup_first} label="Back up before changes" onchange={(v) => set({ backup_first: v })} />
+      </div>
+      <div class="field">
         <div><div class="name">Backups to keep<Reset label="backups to keep" keys={['max_backups']} {cfg} {defaults} onreset={set} /></div><div class="hint">Per pack. Berger saves one before it changes your mods, and deletes the oldest past this number.</div></div>
         <input class="in num" type="number" min="1" max="100" value={cfg.max_backups} onchange={(e) => set({ max_backups: Math.min(100, Math.max(1, Math.round(+e.currentTarget.value || 10))) })} aria-label="Backups to keep" />
       </div>

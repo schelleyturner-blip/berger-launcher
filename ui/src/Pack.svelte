@@ -311,7 +311,7 @@
       <div class="drop">
         <div style="font-weight:500">{empty[tab]}</div>
         <div class="muted">Drag mods, resource packs, shaders or worlds onto this window. Berger puts each in the right folder.</div>
-        {#if tab === 'mod' && pack.loader !== 'vanilla'}<div><button class="btn" disabled={busy} onclick={faster}>Add performance mods</button></div>{/if}
+        {#if tab === 'mod' && pack.loader !== 'vanilla'}<div><button class="btn" disabled={busy || running} onclick={() => (fasterOpen = true)}>Add performance mods</button></div>{/if}
       </div>
     {:else}
       <div style="display:flex;flex-direction:column;gap:6px">
@@ -351,7 +351,7 @@
           {/if}
         {/each}
       </div>
-      <div class="muted" style="font-size:12px">Drag more files onto the window to add them.{#if tab === 'mod' && pack.loader !== 'vanilla'}{' '}<button class="link" disabled={busy} onclick={faster}>Add performance mods</button>{/if}</div>
+      <div class="muted" style="font-size:12px">Drag more files onto the window to add them.{#if tab === 'mod' && pack.loader !== 'vanilla'}{' '}<button class="link" disabled={busy} onclick={() => (fasterOpen = true)}>Add performance mods</button>{/if}</div>
     {/if}
     {#if tab === 'world' && places?.unsupported}<div class="muted" style="font-size:12px" role="status">{places.unsupported}</div>{/if}
     {#if tab === 'world' && places}<Servers servers={places.servers} hint={playHint} onplay={(addr) => jump('server', addr)} />{/if}
